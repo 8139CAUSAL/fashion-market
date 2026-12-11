@@ -80,6 +80,26 @@ export function offerText(e, b, d) {
   return `${when}: a ${fmt.pct(e.depth)} coupon, good for one purchase at ${at}, sent on day ${e.from} to ${fmt.pct(e.audience)} of the households it reaches (${reachText(e, b, d)}), drawn at random; ${fmt.pct(e.holdout)} of them held out and sent nothing. ${fmt.money2(e.send_cost)} to send each.`;
 }
 
+// A marketing flight (`f`, on a brand's plan), in a line: what it does to
+// its channel's spend, where, on which weekdays, on which days, and how it
+// builds up. `d` is the world (its channels and areas). For example:
+// "Adds $90 a day to Paid Social in Old Town and Eastfield, days 15–28".
+const dollars = (v) => (Number.isInteger(v) ? `$${fmt.int(v)}` : fmt.money2(v));
+const MULT_WORDS = { 2: "Doubles", 3: "Triples", 4: "Quadruples" };
+export function flightText(f, d) {
+  const ch = (d.marketing_channels ?? []).find((c) => c.id === f.channel);
+  const channel = ch ? ch.name : `a channel the market doesn't have ("${f.channel}")`;
+  const where = f.areas.length ? `in ${listText((d.macro.areas ?? []).filter((a) => f.areas.includes(a.id)).map((a) => a.name))}` : "everywhere";
+  const what = f.mode === "add" ? `Adds ${dollars(f.amount)} a day to ${channel} ${where}`
+    : f.amount === 0 ? `Takes ${channel} dark ${where}`
+      : f.amount === 1 ? `Leaves ${channel} as it is ${where} (multiplies it by 1)`
+        : MULT_WORDS[f.amount] ? `${MULT_WORDS[f.amount]} ${channel} ${where}` : `Multiplies ${channel} by ${trim(fmt.num2(f.amount))} ${where}`;
+  const on = f.weekdays.length ? ` on ${listText(WEEKDAYS.filter((w) => f.weekdays.includes(w)))}` : "";
+  const when = f.from === f.to ? `day ${f.from}` : `days ${f.from}–${f.to}`;
+  const ramp = f.shape === "ramp" && f.ramp_days > 1 ? `, building up over the first ${fmt.int(f.ramp_days)} days it runs` : "";
+  return `${what}${on}, ${when}${ramp}`;
+}
+
 // The products of b no replenishment entry covers: they get their opening
 // allocation and nothing more.
 export function unreplenished(b, d) {

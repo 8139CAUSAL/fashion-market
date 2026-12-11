@@ -561,7 +561,7 @@ store_appeal <- function(hi, b, si, row, pr, buzz, range) {
   sg <- mk$hh$segment[hi]
   price <- price_position()[b] * (1 - pr$off[cbind(row, b)]) * (1 - mk$at$coupon[hb])
   P$taste_w * mk$hh$taste[hb] + range + TIER_PULL[bt] - P$price_w * SEGMENTS$price[sg] * TIER_PRICE[bt] * log(price) +
-    PROMO_W * SEGMENTS$promo[sg] * pr$heard[cbind(row, b)] + AD_W * LEVERS$ad$value[b] -
+    PROMO_W * SEGMENTS$promo[sg] * pr$heard[cbind(row, b)] + mk$marketing$store[cbind(mk$hh$bin[hi], sg, b)] -
     P$grudge_w * TIER_MEMORY[bt] * mk$grudge[hb] + P$wom * buzz[cbind(row, b)] +
     FORMAT_APPEAL[STORES$format[si]] + mk$at$util[hb] + RETURN_PULL[["store"]] * window_cover()[b]
 }

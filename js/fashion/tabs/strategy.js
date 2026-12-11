@@ -12,7 +12,7 @@ import { el, fmt, card, brandVar, formatOf, select } from "../ui.js";
 import { dayName } from "../demand-events.js";
 import { LineChart, BarChart, Donut } from "../charts.js";
 
-const SHORT = { price: "Price position", ad: "Marketing reach", cashiers: "Cashiers / store", assistants: "Assistants / store" };
+const SHORT = { price: "Price position", marketing: "Marketing ($ a day)", cashiers: "Cashiers / store", assistants: "Assistants / store" };
 
 export class StrategyTab {
   constructor(root, app) {

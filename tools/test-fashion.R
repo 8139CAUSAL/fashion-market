@@ -371,14 +371,16 @@ check(length(tr$x) > 0 && all(tr$x >= 0 & tr$x <= MACRO$width_m & tr$y >= 0 & tr
       sprintf("shoppers outdoors stay on the map (%d now: %d driving, %d walking, %d cars parked)", length(tr$x), sum(tr$kind == 1L), sum(tr$kind == 2L), sum(tr$kind == 3L)))
 advance(Inf)
 m <- ol$m[seq_len(ol$n), , drop = FALSE]
-legs_ok <- vapply(which(!is.na(og$t_home) & og$t_depart < og$t_home), function(o) {
+left_home <- which(!is.na(og$t_home) & og$t_depart < og$t_home & og$ended != END_LATE)
+legs_ok <- vapply(left_home, function(o) {
   x <- m[m[, "outing"] == o & m[, "kind"] != OL_PARKED, , drop = FALSE]
   x <- x[order(x[, "t0"], x[, "t1"]), , drop = FALSE]
-  abs(x[1, "t0"] - og$t_depart[o]) < 1e-6 && abs(x[nrow(x), "t1"] - og$t_home[o]) < 1e-6 && all(abs(x[-1, "t0"] - x[-nrow(x), "t1"]) < 1e-6)
+  nrow(x) > 0L && abs(x[1, "t0"] - og$t_depart[o]) < 1e-6 && abs(x[nrow(x), "t1"] - og$t_home[o]) < 1e-6 &&
+    all(abs(x[-1, "t0"] - x[-nrow(x), "t1"]) < 1e-6)
 }, TRUE)
 check(length(legs_ok) > 0 && all(legs_ok) && sum(d$ret & !d$online) > 0 && all(d$outing[d$online] == 0L),
-      sprintf("every outing's legs follow on from one another, from leaving home to getting back (%d outings, trips to return items too: %d); online shoppers make none",
-              length(legs_ok), sum(d$ret)))
+      sprintf("every outing that left home has connected legs to the door and back (%d outings; %d late cancellations never left home; trips to return items too: %d); online shoppers make none",
+              length(legs_ok), sum(og$ended == END_LATE), sum(d$ret)))
 
 # A change made mid-day acts from that moment: a cashier added at 14:00
 # shortens the till queue from 14:00, and not before.
@@ -612,6 +614,7 @@ big_world <- function(W) {
   set.seed(99)
   W$brands <- lapply(seq_len(16), function(k) {
     b <- base[[(k - 1) %% length(base) + 1]]
+    b$marketing$flights <- list()                       # these brands are on a new drawn map
     b$id <- sprintf("brand_%02d", k); b$name <- sprintf("Brand %d", k)
     b$family <- if (k <= 3) "ours" else fams[(k %% 4) + 2]
     b$colour <- sprintf("#%02x%02x%02x", sample(40:220, 1), sample(40:220, 1), sample(40:220, 1))
@@ -1253,6 +1256,164 @@ problems <- world_load(paste(readLines(file.path(fx, "default.world.json")), col
 ran <- FALSE
 if (!length(problems)) { P$pace <- "season"; setup(1); r <- run_season_days(7); ran <- r$ok && sum(tally$visits) > 0 }
 check(!length(problems) && ran, paste("the version 1 default world upgrades and runs a week", if (length(problems)) problems[[1]]$message else ""))
+
+# ---- Version 11 marketing: arithmetic, conversion and refusals -------------------------
+
+cat("Marketing: conversion, spend, pressure, exports and shoppers\n")
+Wm <- default_world()
+g <- macro_grids(Wm$macro)
+area_ids <- vapply(Wm$macro$areas, function(a) a$id, "")
+area_names <- c(area_ids, "")
+w <- setNames(area_home_shares(g$land, g$density, g$area, length(area_ids) + 1L), area_names)
+channel_ids <- vapply(Wm$marketing_channels, function(ch) ch$id, "")
+brand_ids <- vapply(Wm$brands, function(b) b$id, "")
+ours_i <- match("ours", brand_ids)
+social_i <- match("paid_social", channel_ids)
+S_marketing <- marketing_schedule(Wm$marketing_channels, lapply(Wm$brands, function(b) b$marketing), w, Wm$season_days)
+ours_channel_totals <- rowSums(S_marketing$spend[ours_i, , ])
+expected_ours_channel_totals <- c(6860, 6720, 4550)
+expected_other_totals <- c(16380, 12285, 20475, 24570)
+ours_spend_days <- cbind(day14 = S_marketing$spend[ours_i, , 14], day15 = S_marketing$spend[ours_i, , 15],
+                         day28 = S_marketing$spend[ours_i, , 28], day29 = S_marketing$spend[ours_i, , 29])
+check(abs(sum(w) - 1) < 1e-12 && all(abs(ours_channel_totals - expected_ours_channel_totals) < 1e-8) &&
+      abs(sum(S_marketing$marketing[ours_i, ]) - 18130) < 1e-8 &&
+      all(abs(ours_spend_days[, "day14"] - c(70, 60, 50)) < 1e-8) &&
+      all(abs(ours_spend_days[, "day15"] - c(70, 150, 50)) < 1e-8) &&
+      all(abs(ours_spend_days[, "day28"] - c(70, 150, 50)) < 1e-8) &&
+      all(abs(ours_spend_days[, "day29"] - c(70, 60, 50)) < 1e-8) &&
+      max(abs(rowSums(S_marketing$marketing)[-ours_i] - expected_other_totals)) < 1e-8,
+      sprintf("default channel schedule: Ours $%s, $%s and $%s (in all $%s); days 14–15, 28–29 match the flights; every other brand matches its converted flat cost; home shares sum to 1",
+              format(ours_channel_totals[1], nsmall = 2), format(ours_channel_totals[2], nsmall = 2),
+              format(ours_channel_totals[3], nsmall = 2), format(sum(ours_channel_totals), nsmall = 2)))
+cat("    home shares:", paste(sprintf("%s %.4f", ifelse(nzchar(names(w)), names(w), "outside"), w), collapse = " · "), "\n")
+
+W_flat <- Wm
+W_flat$brands <- lapply(W_flat$brands, function(b) { b$marketing$flights <- list(); b })
+S_flat <- marketing_schedule(W_flat$marketing_channels, lapply(W_flat$brands, function(b) b$marketing), w, W_flat$season_days)
+response_one <- matrix(1, length(W_flat$segments), length(channel_ids),
+                       dimnames = list(vapply(W_flat$segments, function(s) s$id, ""), channel_ids))
+flat_tables <- marketing_tables(array(S_flat$area_pressure[, , , 1], dim(S_flat$area_pressure)[1:3]), W_flat$marketing_channels, response_one)
+home_bins <- which(w > 0)
+eastfield_bin <- match("eastfield", names(w)); riverside_bin <- match("riverside", names(w))
+check(all(abs(flat_tables$lift[home_bins, ] - 0.1107) < 0.00006) &&
+      all(abs(flat_tables$store[home_bins, , ours_i] - 0.3461) < 0.00006) &&
+      all(abs(flat_tables$online[home_bins, , ours_i] - 0.4494) < 0.00006) &&
+      S_marketing$area_pressure[ours_i, social_i, eastfield_bin, 28] >
+        S_marketing$area_pressure[ours_i, social_i, riverside_bin, 28],
+      sprintf("with responses at 1 and flights out: shopping lift %.4f, Ours store pull %.4f, online pull %.4f; day-28 social pressure is higher in Eastfield than Riverside",
+              flat_tables$lift[home_bins[1], 1], flat_tables$store[home_bins[1], 1, ours_i],
+              flat_tables$online[home_bins[1], 1, ours_i]))
+
+problem_paths <- function(W) vapply(world_check(W), function(p) p$path, "")
+bad_ad <- Wm; bad_ad$brands[[1]]$levers$ad <- 0.4
+bad_plan <- Wm; bad_plan$brands[[1]]$marketing <- NULL
+bad_channel <- Wm; bad_channel$brands[[1]]$marketing$flights[[1]]$channel <- "tv"
+bad_amount <- Wm; bad_amount$brands[[1]]$marketing$flights[[1]]$amount <- -5
+check("brands[1].levers.ad" %in% problem_paths(bad_ad) &&
+      "brands[1].marketing" %in% problem_paths(bad_plan) &&
+      "brands[1].marketing.flights[1].channel" %in% problem_paths(bad_channel) &&
+      "brands[1].marketing.flights[1].amount" %in% problem_paths(bad_amount),
+      "old levers.ad, a missing plan, an unknown flight channel and a negative amount are refused at their exact world-file paths")
+
+roundtrip_worlds <- c("default", "strip_mall")
+roundtrip_ok <- vapply(roundtrip_worlds, function(id) {
+  text <- paste0(read_text(file.path(root, "worlds", paste0(id, ".world.json"))), "\n")
+  identical(world_text(world_upgrade(world_parse(text))), text)
+}, TRUE)
+check(all(roundtrip_ok), sprintf("version 12 text round trips exactly for the bundled worlds: %s", paste(roundtrip_worlds, collapse = ", ")))
+
+v11_file <- file.path(root, "tools", "fixtures", "v11-default.world.json")
+v11 <- world_check_file(v11_file, file.path(root, "layouts"))
+W11 <- if (!length(v11$problems)) world_parse(v11$text) else NULL
+v11_names <- c("Ours", "Ours Intimates", "Value", "Premium", "Fast")
+v11_notes_ok <- !length(v11$problems) && identical(as.integer(W11$version), WORLD_VERSION) &&
+  length(v11$notes) == 6L && all(vapply(v11_names, function(n) any(startsWith(v11$notes, paste0(n, ":"))), TRUE)) &&
+  !any(vapply(W11$brands, function(b) "ad" %in% names(b$levers), TRUE))
+v11_ran <- FALSE
+if (v11_notes_ok) {
+  world_install(W11); P$pace <- "season"; setup(1)
+  r11 <- run_season_days(7)
+  v11_ran <- r11$ok && sum(tally$marketing[seq_len(7), ]) > 0
+}
+check(v11_notes_ok && v11_ran,
+      sprintf("the version 11 fixture converts to version 12 with five brand notes and a segment note, removes levers.ad, and runs 7 days (%s)",
+              if (v11_ran) "marketing charged" else "no completed run"))
+
+# Three seed-1, season-pace runs from M5.2. The card values come from the
+# same shopper_panel() payload report_market() sends to the Market tab.
+marketing_run <- function(W, capture_cards = FALSE) {
+  world_install(W); P$pace <- "season"; setup(1)
+  seg_i <- match("trend_followers", SEGMENTS$id)
+  east_i <- match("eastfield", AREAS$id); river_i <- match("riverside", AREAS$id)
+  east_h <- which(mk$hh$segment == seg_i & mk$hh$area == east_i)[1]
+  river_h <- which(mk$hh$segment == seg_i & mk$hh$area == river_i)[1]
+  first <- run_season_days(19, ledger_days = c(7L, 14L))
+  cards <- NULL
+  if (capture_cards) {
+    selected$household <<- east_h
+    east <- shopper_panel(east_h)
+    selected$household <<- river_h
+    river <- shopper_panel(river_h)
+    cards <- list(eastfield = east, riverside = river)
+    selected$household <<- NA_integer_
+  }
+  last <- run_season_days(9, ledger_days = 9L)
+  our_stores <- which(STORES$brand == ours_i)
+  net <- net_days(seq_len(28))
+  total_market <- sum(tally$in_market[seq_len(28), ])
+  csv <- utils::read.csv(text = export_csv(), check.names = FALSE)
+  list(in_market = total_market,
+       store_visits = sum(tally$visits[seq_len(28), , our_stores, , drop = FALSE]),
+       online_orders = sum(tally$orders[seq_len(28), ours_i]),
+       net_sales = sum(net[, ours_i]),
+       buyer_share = sum(tally$share[seq_len(28), 1]) / total_market,
+       net_sales_share = sum(net[, OURS_B]) / sum(net),
+       cards = cards, csv = csv,
+       run_ok = first$ok && first$ok_ledger && last$ok && last$ok_ledger &&
+         all(abs(rowSums(as.matrix(csv[grep("^spend_", names(csv))])) - csv$marketing) < 0.011))
+}
+W_a <- Wm
+W_b <- Wm
+W_b$brands <- lapply(W_b$brands, function(b) {
+  b$marketing$daily_base <- as.list(setNames(rep(0, length(channel_ids)), channel_ids))
+  b$marketing$flights <- list()
+  b
+})
+W_c <- Wm
+W_c$brands[[ours_i]]$marketing$daily_base$paid_social <- 300
+run_a <- marketing_run(W_a, TRUE)
+run_b <- marketing_run(W_b)
+run_c <- marketing_run(W_c)
+east_ours_marketing <- run_a$cards$eastfield$brands[[ours_i]]$marketing
+river_ours_marketing <- run_a$cards$riverside$brands[[ours_i]]$marketing
+csv_ids <- c(paste0("spend_", channel_ids), paste0("pressure_", channel_ids))
+marketing_col <- match("marketing", names(run_a$csv))
+csv_shape_ok <- identical(names(run_a$csv)[seq.int(marketing_col + 1L, marketing_col + length(csv_ids))], csv_ids)
+check(run_a$run_ok && run_b$run_ok && run_c$run_ok && csv_shape_ok &&
+      abs(run_b$in_market / run_a$in_market - 0.9) < 0.07 && run_c$store_visits > run_a$store_visits &&
+      is.finite(east_ours_marketing) && is.finite(river_ours_marketing) && east_ours_marketing > river_ours_marketing,
+      sprintf("seed 1, days 1–28: zero marketing brings about a tenth fewer households in market, $300 Paid Social wins Ours more store visits, and the day-20 Eastfield household sees more Ours marketing than Riverside (%.4f > %.4f); CSV channel spend sums to marketing",
+              east_ours_marketing, river_ours_marketing))
+cat("    run (a) default:    ", run_a$in_market, " household-days; ", run_a$store_visits, " Ours store visits; ",
+    run_a$online_orders, " online orders; $", format(run_a$net_sales, nsmall = 2), " net sales; ",
+    sprintf("%.2f%%", 100 * run_a$buyer_share), " Ours-family buyer share; ",
+    sprintf("%.2f%%", 100 * run_a$net_sales_share), " net-sales share\n", sep = "")
+cat("    run (b) no spend:   ", run_b$in_market, " household-days; ", run_b$store_visits, " Ours store visits; ",
+    run_b$online_orders, " online orders; $", format(run_b$net_sales, nsmall = 2), " net sales; ",
+    sprintf("%.2f%%", 100 * run_b$buyer_share), " Ours-family buyer share; ",
+    sprintf("%.2f%%", 100 * run_b$net_sales_share), " net-sales share\n", sep = "")
+cat("    run (c) $300 social: ", run_c$in_market, " household-days; ", run_c$store_visits, " Ours store visits; ",
+    run_c$online_orders, " online orders; $", format(run_c$net_sales, nsmall = 2), " net sales; ",
+    sprintf("%.2f%%", 100 * run_c$buyer_share), " Ours-family buyer share; ",
+    sprintf("%.2f%%", 100 * run_c$net_sales_share), " net-sales share\n", sep = "")
+cat(sprintf("    day 20 Market card, Trend followers: Eastfield household #%d Ours marketing %.6f; Riverside household #%d Ours marketing %.6f\n",
+            run_a$cards$eastfield$id, east_ours_marketing, run_a$cards$riverside$id, river_ours_marketing))
+for (d0 in c(14L, 15L, 28L)) {
+  row <- run_a$csv[run_a$csv$day == d0 & run_a$csv$brand == BRANDS$name[ours_i], , drop = FALSE]
+  cat(sprintf("    run (a) CSV day %d: marketing $%.2f = %s; pressure %s\n", d0, row$marketing,
+              paste(sprintf("%s $%.2f", channel_ids, as.numeric(row[1, paste0("spend_", channel_ids)])), collapse = ", "),
+              paste(sprintf("%s %.4f", channel_ids, as.numeric(row[1, paste0("pressure_", channel_ids)])), collapse = ", ")))
+}
 
 cat(if (failures) sprintf("\n%d check(s) failed.\n", failures) else "\nAll checks passed.\n")
 quit(status = if (failures) 1L else 0L)

@@ -8,7 +8,7 @@
 // installs it, or says what's wrong and the season goes on as it was.
 
 import { el, fmt } from "./ui.js";
-import { WorldStore } from "./world-store.js";
+import { WorldStore, download } from "./world-store.js";
 import { SetupTab } from "./tabs/setup.js";
 import { MarketTab } from "./tabs/market.js";
 import { StrategyTab } from "./tabs/strategy.js";
@@ -146,6 +146,7 @@ class App {
       return;
     }
     this.tabs.setup.showProblems([]);
+    if (result?.notes?.length) this.announceNotes("The world set up was converted to this version of the model", result.notes);
   }
 
   // Clicking a store anywhere opens its floor, drawn: from the fastest
@@ -190,12 +191,34 @@ class App {
     this.banner(title, message, true);
   }
 
-  banner(title, message, isError = false) {
-    $(".banner")?.remove();
-    const box = el("div", { class: `banner${isError ? "" : " info"}`, role: isError ? "alert" : "status" }, el("b", { text: title }), message ? el("pre", { text: message }) : null);
-    box.addEventListener("click", () => box.remove());
-    document.body.append(box);
-    setTimeout(() => box.remove(), isError ? 12000 : 7000);
+  // A banner at the foot of the page. A passing one goes by itself (after
+  // 7 seconds, 12 for an error) and gives way to the next. One that
+  // `stay`s (it carries what a conversion changed, or an error) stays,
+  // under any that follow, until its × is pressed. `lines` are listed
+  // under the message; `actions` are buttons, { label, onClick }.
+  banner(title, message, isError = false, { stay = false, lines = [], actions = [] } = {}) {
+    let stack = $(".banners");
+    if (!stack) { stack = el("div", { class: "banners" }); document.body.append(stack); }
+    for (const old of stack.querySelectorAll(".banner:not(.stay)")) old.remove();
+    const box = el("div", { class: `banner${isError ? "" : " info"}${stay ? " stay" : ""}`, role: isError ? "alert" : "status" },
+      el("div", { class: "banner-head" }, el("b", { text: title }),
+        stay ? el("button", { type: "button", class: "icon-btn", "aria-label": "Close", title: "Close", text: "×", onclick: () => box.remove() }) : null),
+      message ? el("pre", { text: message }) : null,
+      lines.length ? el("ul", { class: "banner-lines" }, ...lines.map((t) => el("li", { text: t }))) : null,
+      actions.length ? el("div", { class: "row" }, ...actions.map((a) => el("button", { type: "button", class: "btn small", text: a.label, onclick: a.onClick }))) : null);
+    if (!stay) {
+      box.addEventListener("click", () => box.remove());
+      setTimeout(() => box.remove(), isError ? 12000 : 7000);
+    }
+    stack.append(box);
+  }
+
+  // What converting a world from an older version changed, a line each
+  // (model/world.R, UPGRADE_NOTES), in a banner that stays.
+  announceNotes(title, notes) {
+    if (!notes?.length) return;
+    console.info(`[fashion] ${title}:\n${notes.join("\n")}`);
+    this.banner(title, "Older worlds kept one marketing number per brand. Here is what each became:", false, { stay: true, lines: notes });
   }
 
   // Names and colours of the installed world, for every tab.
@@ -259,6 +282,7 @@ class App {
       for (const id of ["#btn-setup", "#btn-run", "#btn-step"]) $(id).disabled = false;
       $("#loading").hidden = true;
       if (detail.fellBack) this.banner("The world set up last time couldn't be installed", "The default world is running. Your draft is on the Setup tab.");
+      this.announceNotes("The world set up last time was converted to this version of the model", detail.notes);
       this.view({ tab: this.tab, ...(this.tabs[this.tab].viewState?.() ?? {}) });
     });
     c.addEventListener("ERROR", ({ detail }) => {
@@ -269,7 +293,13 @@ class App {
       this.geometry = JSON.parse(detail.city);
       this.plans = JSON.parse(detail.plans);
       this.#worldColours();
-      await this.world.upgradeSaved((text) => this.client.request("CHECK_WORLD", { text }), this.world.schema?.world_version);
+      const saved = await this.world.upgradeSaved((text) => this.client.request("CHECK_WORLD", { text }), this.world.schema?.world_version);
+      if (saved?.notes?.length) this.announceNotes("Your draft was converted to this version of the model", saved.notes);
+      if (saved?.error) {
+        console.error(`[fashion] Your draft couldn't be read: ${saved.error}`);
+        this.banner("Your draft couldn't be read, so it isn't the draft any more", `${saved.error}\n\nThe Setup tab's draft is the world now running. Your old draft is kept here until you close this: download it to keep it.`, true, {
+          stay: true, actions: [{ label: "Download the old draft", onClick: () => download("old-draft.world.json", saved.text) }] });
+      }
       this.world.setInstalled(detail.world);
       for (const tab of Object.values(this.tabs)) tab.onGeometry?.(this.geometry, detail.homes, this.plans);
       this.#intro();

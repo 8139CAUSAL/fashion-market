@@ -4,11 +4,12 @@
 // utilisation (refunds at the tills included), returns, the size fill rate,
 // and what each brand has earned: gross sales less refunds (booked on the
 // day of the return), cost of goods net of what came back, the returns
-// written off at cost, its logistics charged as stock leaves the DC, its
+// written off at cost, marketing spend, logistics as stock leaves the DC,
 // online orders' picking, packing and shipping, the delivery charges its
 // shoppers paid, return postage, and at the season's end its stock left,
 // written down to what it fetches (until then, the stock left is shown at
-// cost).
+// cost). The daily CSV also reports spend_<channel id> and
+// pressure_<channel id> for each marketing channel.
 
 import { el, fmt, select, card, brandVar } from "../ui.js";
 import { LineChart, BarChart, Donut, Waterfall } from "../charts.js";

@@ -58,6 +58,7 @@ problem_text <- function(W) vapply(world_check(W), function(p) paste0(p$path, ":
 # the tiles `sites` (rows and columns, 0-based), in turn.
 small_world <- function(tiles, area_tiles = blank(ncol(tiles), nrow(tiles)), areas = list(), sites, households = 3000, patch = 50, parking = list()) {
   W <- base
+  W$brands <- lapply(W$brands, function(b) { b$marketing$flights <- list(); b })
   W$macro$width <- ncol(tiles); W$macro$height <- nrow(tiles); W$macro$patch_m <- patch
   W$macro$households <- households; W$macro$wom_m <- 500
   W$macro$tiles <- rows_of(tiles); W$macro$area_tiles <- rows_of(area_tiles); W$macro$areas <- areas
@@ -173,12 +174,13 @@ same_text <- vapply(starters, function(id) {
   identical(world_text(world_parse(text)), text)
 }, TRUE)
 check(all(same_text), sprintf("the starter worlds (%s) read back as written, text for text: the page's world_text and the model's agree", paste(starters, collapse = ", ")))
-old <- c(file.path("v1-world", "default.world.json"), "v2-default.world.json", "v5-default.world.json", "v6-default.world.json", "v7-default.world.json", "v8-default.world.json")
+old <- c(file.path("v1-world", "default.world.json"), "v2-default.world.json", "v5-default.world.json", "v6-default.world.json",
+         "v7-default.world.json", "v8-default.world.json", "v10-default.world.json", "v11-default.world.json")
 old_ok <- vapply(old, function(f) {
   W <- world_resolve(world_upgrade(world_parse(paste(readLines(file.path(root, "tools", "fixtures", f), warn = FALSE), collapse = "\n"))), file.path(root, "layouts"))
   !length(world_check(W))
 }, TRUE)
-check(all(old_ok), sprintf("every older world in tools/fixtures (%d files, versions 1 to 8) still upgrades and reads with no problems", length(old)))
+check(all(old_ok), sprintf("every older world on the fixture list (%d files, through version 11) still upgrades and reads with no problems", length(old)))
 # The map editor's preview of a changed draft leaves the installed world alone.
 install(base)
 before <- list(world = world_text(WORLD), land = city_layer("land"), routes = list(city$wf$time, city$vf$time), hh = mk$hh$tile, stores = STORES)

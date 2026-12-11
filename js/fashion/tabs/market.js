@@ -314,7 +314,8 @@ export class MarketTab {
         { colour: brandVar(br.index), value: fmt.num2(b.appeal), name: "appeal" },
         { value: fmt.num2(b.taste), name: "own taste for the brand" }, { value: fmt.num2(b.range), name: "what the brand sells" },
         { value: fmt.num2(b.loyalty), name: `loyalty (${b.tier})` },
-        { value: fmt.num2(b.price), name: b.online ? "price, with the delivery charge" : "price" }, { value: fmt.num2(b.promotion), name: "promotion and marketing" },
+        { value: fmt.num2(b.price), name: b.online ? "price, with the delivery charge" : "price" }, { value: fmt.num2(b.promotion), name: "promotions" },
+        { value: fmt.num2(b.marketing), name: "marketing" },
         ...(b.online ? [] : [{ value: fmt.num2(b.distance), name: "trip" }]), { value: fmt.num2(b.memory), name: "memory of bad visits" },
         { value: fmt.num2(b.word_of_mouth), name: "word of mouth" }, { value: fmt.num2(b.store), name: b.online ? "shopping online, and the wait for delivery" : "the store's layout" },
         { value: fmt.num2(b.offers), name: "offers held" }, { value: fmt.num2(b.returns), name: "the return window" }]));

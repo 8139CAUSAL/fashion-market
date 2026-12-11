@@ -56,9 +56,6 @@ MAX_ITEMS <- 4
 # ---- Promotions, marketing, word of mouth -------------------------------------------
 
 PROMO_W <- 0.55                 # awareness of a promotion, in utility
-AD_W <- 0.9                     # marketing reach, in utility
-AD_COST <- 450                  # $ per day at full reach, across the city
-AD_SHOP <- 0.25                 # full reach raises the chance of being in the market by this share
 PROMO_SHOP <- 0.35              # ... and a promotion one hears of, by this share (times segment response)
 WOM_SPREAD <- 0.2               # word of mouth: each evening, the share of a patch's buzz about each brand it gives, in equal shares, to its eight neighbours (NetLogoR's diffuse)
 
@@ -95,6 +92,8 @@ MAX_TIERS <- 6
 MAX_LEAD_DAYS <- 14
 MAX_OFFERS <- 40                # on one brand's calendar
 MAX_DEMAND_EVENTS <- 40         # on the season's calendar of demand events
+MAX_CHANNELS <- 12              # marketing channels in the market (0: a market with no marketing)
+MAX_FLIGHTS <- 40               # on one brand's marketing plan
 
 # ---- Settings: the range of each ---------------------------------------------------
 
@@ -108,7 +107,6 @@ setting <- function(label, min, max, step, format = "num2", kind = if (format ==
 # every store of the brand; one store can then be changed on its own.
 LEVERS <- list(
   price       = setting("Price change (x list prices)", 0.5, 2, 0.05, "num2"),
-  ad          = setting("Marketing reach", 0, 1, 0.05, "pct"),
   cashiers    = setting("Cashiers per store", 1, 5, 1, "int"),
   assistants  = setting("Assistants per store", 0, 4, 1, "int"),
   skill       = setting("Assistant skill", 0.5, 1.5, 0.1, "num1"),
@@ -119,6 +117,8 @@ DEMAND_SHAPES <- c("solid", "ramp")         # a demand event: its strength on ea
 REPLENISH_RULES <- c("top_up", "replace")   # top up to cover (with a reorder point), or replace what sold
 MARKDOWN_WHICH <- c("all", "behind")        # every product an entry is on, or only those behind plan
 MARKDOWN_MODES <- c("to", "deeper")         # to a depth off full price, or deeper by a step
+FLIGHT_MODES <- c("add", "mult")            # a marketing flight adds dollars a day, or multiplies the day's spend
+FLIGHT_SHAPES <- c("solid", "ramp")         # ... in full on every day it runs, or building up over the first days it runs
 
 FIELDS <- list(
   market = list(
@@ -234,6 +234,25 @@ FIELDS <- list(
   venue_plan = list(cell_m = setting("Metres per plan cell", 1, 25, 1, "int")),
   area = list(budget = setting("Season budget ($, average)", 50, 5000, 10, "int")),
   response = list(shop = setting("Lift in shopping", -0.9, 3, 0.05, "num2"), appeal = setting("Pull", -2, 3, 0.05, "num2")),
+  # Marketing (marketing.R). The world defines each market-wide channel's
+  # response curve, carry-over, lift in shopping and pull toward stores or
+  # online. Each brand sets its daily base and dated flights; a flight adds
+  # dollars a day or multiplies spend on its chosen days and areas. Each
+  # segment has its own response to every channel. These are world settings,
+  # edited under Shoppers and Marketing, not live brand levers.
+  channel = list(
+    half_sat = setting("Spend at half the full effect ($ a day)", 1, 1e6, 1, "money"),
+    slope = setting("Steepness of the response around that spend", 0.2, 5, 0.1, "num1"),
+    decay = setting("Carry-over: share of the pressure kept from one day to the next", 0, 0.99, 0.01, "pct"),
+    shop = setting("Lift in the chance of shopping, at full pressure", 0, 1, 0.005, "pct1"),
+    appeal = setting("Pull toward the brand, at full pressure", 0, 3, 0.05, "num2"),
+    online_lean = setting("Online lean (−1: stores only · 0: both · 1: online only)", -1, 1, 0.05, "num2")),
+  marketing = list(daily_base = setting("Base spend ($ a day)", 0, 1e6, 0.01, "money")),
+  flight = list(
+    add = setting("Adds ($ a day)", 0.01, 1e6, 0.01, "money"),                 # a flight's amount, when it adds
+    mult = setting("Multiplies spend by", 0, 10, 0.05, "num2"),                # ... and when it multiplies (0: goes dark)
+    ramp_days = setting("Builds up over (days it runs)", 1, MAX_SEASON_DAYS, 1, "int")),
+  marketing_response = setting("Response to the channel", 0, 3, 0.1, "num1"),
   layout = list(draw = setting("Draw", 0, 2, 0.05, "num2"))
 )
 

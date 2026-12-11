@@ -115,6 +115,13 @@ async function installWorld(text) {
   return JSON.parse(await rJson(`world_load_file(${rString(`${WORLD_DIR}/draft.world.json`)}, ${rString(`${WORLD_DIR}/layouts`)})`));
 }
 
+// What converting the world just installed from an older version changed,
+// a line each (model/world.R, UPGRADE_NOTES; none for a current world).
+// Read straight after installWorld(), before anything upgrades another.
+async function upgradeNotes() {
+  return JSON.parse(await rJson("I(UPGRADE_NOTES)"));
+}
+
 async function boot() {
   const timings = {};
   const t0 = performance.now();
@@ -146,9 +153,11 @@ async function boot() {
     // The world the page last set up, if it still installs; else the default.
     const saved = await startWorld;
     let fellBack = false;
+    let notes = [];
     if (saved) {
       const problems = await installWorld(saved);
       if (problems.length) fellBack = true;
+      else notes = await upgradeNotes();
     }
     if (!saved || fellBack) await webR.evalRVoid(`load_default_world(${rString(WORLD_DIR)})`, R_EVAL);
     const s0 = performance.now();
@@ -159,7 +168,7 @@ async function boot() {
     stage = "ready";
     step("model", "done");
     bootDone();
-    post("READY", { netlogor, timings, fellBack });
+    post("READY", { netlogor, timings, fellBack, notes });
     await sendAll(true);
   } catch (err) {
     bootFail(err);
@@ -385,22 +394,24 @@ const handlers = {
   async SETUP({ world } = {}) {
     run.active = false;
     return between(async () => {
+      let notes = [];
       if (world) {
         const problems = await installWorld(world);
         if (problems.length) return { ok: false, problems };
+        notes = await upgradeNotes();
       }
       await webR.evalRVoid("setup()", R_EVAL);
       if (world) await sendGeometry();
       homes_.version = -1;
       await sendAll(true);
       post("RUN_STATE", { running: false, seasonOver: false });
-      return { ok: true };
+      return { ok: true, notes };
     });
   },
 
   // A world file's problems, without installing it, and the world as this
-  // model reads it (upgraded from an older version, prefab layouts inline):
-  // { problems, text }.
+  // model reads it (upgraded from an older version, prefab layouts inline),
+  // and what the upgrade changed, a line each: { problems, text, notes }.
   async CHECK_WORLD({ text }) {
     return between(async () => {
       await webR.FS.writeFile(`${WORLD_DIR}/check.world.json`, encode(text));
@@ -432,6 +443,17 @@ const handlers = {
     return between(async () => {
       await webR.FS.writeFile(`${WORLD_DIR}/layout.json`, encode(JSON.stringify({ rows, categories })));
       return JSON.parse(await rJson(`layout_report_file(${rString(`${WORLD_DIR}/layout.json`)})`));
+    });
+  },
+
+  // The Marketing section's preview of a draft world: each brand's spend
+  // by channel and day, its total, its season totals and the pressure on
+  // the average household, worked out by the model (model/marketing.R,
+  // marketing_preview_file), or the problems that stop it.
+  async PREVIEW_MARKETING({ text }) {
+    return between(async () => {
+      await webR.FS.writeFile(`${WORLD_DIR}/marketing.world.json`, encode(text));
+      return JSON.parse(await rJson(`marketing_preview_file(${rString(`${WORLD_DIR}/marketing.world.json`)})`));
     });
   },
 

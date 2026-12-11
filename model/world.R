@@ -6,6 +6,8 @@
 #   categories   what's sold, market-wide: each category's name, colour,
 #                the key its racks are painted with, whether it's tried
 #                on, and its typical price
+#   marketing_channels  the market-wide channels, each one's response curve,
+#                carry-over, lift in shopping and pull toward stores or online
 #   macro        the market: a painted map of land, roads, water and homes,
 #                optional named areas, and how households are made up
 #   layouts      store floor plans (the micro world), one text picture each
@@ -14,9 +16,11 @@
 #   brands       who sells: prices, staff, stock, taste by segment, loyalty
 #                tiers (earned by spend), and the brand's own range (its
 #                products) and calendar (its promotions, offers, markdowns
-#                and replenishment), with its price rules; its online store
-#                (if it has one) and its return policy
-#   segments     who shops: how they behave, and how far they'll travel
+#                and replenishment), with its price rules; its marketing
+#                base spend and flights; its online store (if any) and
+#                return policy
+#   segments     who shops: how they behave, how far they'll travel, and
+#                their response to each marketing channel
 #   market       market-wide weights
 #
 # How people behave is the model, not the world; it stays in params.R.
@@ -38,11 +42,17 @@
 # segment return what it bought at the same rates; version 8 had no demand
 # events; version 9 had every brand write off the same share of its returns;
 # version 10 had one travel network for every trip, a fixed parking time,
-# and no parking, venues or walking (transport.R).
+# and no parking, venues or walking (transport.R); version 11 had one
+# marketing number per brand, its reach: a flat daily cost and the same
+# pull every day. Version 12 defines market-wide marketing_channels, each
+# segment's marketing_response to those channels, and each brand's
+# channel-by-channel daily_base and flights. The v11 reach is converted
+# into daily spend on three channels and removed from levers; see
+# upgrade_v11() and marketing.R.
 
 WORLD_KIND <- "fashion-world"
 LAYOUT_KIND <- "fashion-layout"
-WORLD_VERSION <- 11L
+WORLD_VERSION <- 12L
 LAYOUT_VERSION <- 2L                 # a layout file's own version (its format hasn't changed since the world's version 2)
 NO_DAY <- 1e6                        # the landing day of a product slot a brand's range doesn't fill
 
@@ -160,8 +170,13 @@ v1_range <- function(index, cost) {
 # (P), which shoppers never went to. They become racks: tops and denim.
 v1_layout_rows <- function(rows) chartr("NP", "TD", rows)
 
-# An older world, as this version reads it, a version at a time.
+# An older world, as this version reads it, a version at a time. A step
+# that changes what the world does says so in UPGRADE_NOTES, a line each,
+# for the page to show (each call starts them afresh).
+UPGRADE_NOTES <- character()
+
 world_upgrade <- function(W) {
+  UPGRADE_NOTES <<- character()
   version <- if (is.list(W) && is.numeric(W$version) && length(W$version) == 1L) as.integer(W$version) else NA
   if (identical(version, 1L)) { W <- upgrade_v1(W); version <- 2L }
   if (identical(version, 2L)) { W <- upgrade_v2(W); version <- 3L }
@@ -172,7 +187,8 @@ world_upgrade <- function(W) {
   if (identical(version, 7L)) { W <- upgrade_v7(W); version <- 8L }
   if (identical(version, 8L)) { W <- upgrade_v8(W); version <- 9L }
   if (identical(version, 9L)) { W <- upgrade_v9(W); version <- 10L }
-  if (identical(version, 10L)) W <- upgrade_v10(W)
+  if (identical(version, 10L)) { W <- upgrade_v10(W); version <- 11L }
+  if (identical(version, 11L)) W <- upgrade_v11(W)
   W
 }
 
@@ -496,6 +512,62 @@ upgrade_v10 <- function(W) {
   W
 }
 
+# A version 11 world, as version 12.
+#   marketing  each brand had one number, its marketing reach (0 to 1): a
+#              flat cost of reach x V11_AD_COST dollars a day, every day, and
+#              the same lift and pull everywhere. Now the market has
+#              channels and each brand a daily base on each (marketing.R).
+#              The world gets the three channels in V11_CHANNELS; each
+#              brand's old daily cost becomes the same dollars a day on
+#              them, split 7 : 6 : 5 (to the cent, Paid Search taking what
+#              the rounding leaves), with no flights; its reach goes. Each
+#              segment responds to each channel at 1. A brand whose reach
+#              isn't a number from 0 to 1 is left as it is: the world check
+#              then names its reach and its missing plan. Every brand
+#              converted is announced in UPGRADE_NOTES, with what it became.
+# The season won't match the old one exactly: spend now reaches the
+# households through each channel's response curve.
+V11_AD_COST <- 450
+V11_CHANNELS <- list(
+  list(id = "brand_display", name = "Brand & Display", colour = "#4a3aa7", half_sat = 100, slope = 1, decay = 0.7, shop = 0.01, appeal = 0.5, online_lean = 0),
+  list(id = "paid_social", name = "Paid Social", colour = "#eb6834", half_sat = 80, slope = 1, decay = 0.4, shop = 0.04, appeal = 0.25, online_lean = 0.2),
+  list(id = "paid_search", name = "Paid Search", colour = "#1baf7a", half_sat = 60, slope = 1, decay = 0.1, shop = 0, appeal = 0.3, online_lean = 0.6))
+
+# Dollars, as the notes write them: $1,234.50.
+money_text <- function(x) paste0("$", formatC(x, format = "f", digits = 2, big.mark = ","))
+
+# `item` put into the named list `x` right after its key `after` (at the
+# end if `x` has no such key).
+insert_after <- function(x, after, item) append(x, item, after = match(after, names(x), nomatch = length(x)))
+
+upgrade_v11 <- function(W) {
+  W$version <- 12L
+  ids <- vapply(V11_CHANNELS, `[[`, "", "id")
+  names_of <- vapply(V11_CHANNELS, `[[`, "", "name")
+  if (is.null(W$marketing_channels)) W <- insert_after(W, "categories", list(marketing_channels = V11_CHANNELS))
+  if (is.list(W$segments)) W$segments <- lapply(W$segments, function(s) {
+    if (!is.list(s) || is.null(names(s)) || !is.null(s$marketing_response)) return(s)
+    insert_after(s, "offer_response", list(marketing_response = setNames(as.list(rep(1, length(ids))), ids)))
+  })
+  if (is.list(W$brands)) W$brands <- lapply(W$brands, function(b) {
+    if (!is.list(b) || is.null(names(b)) || !is.list(b$levers) || is.null(names(b$levers))) return(b)
+    ad <- b$levers$ad
+    if (!(is.numeric(ad) && length(ad) == 1L && is.finite(ad) && ad >= 0 && ad <= 1) || !is.null(b$marketing)) return(b)
+    cost <- ad * V11_AD_COST
+    display <- round(cost * 7 / 18, 2); social <- round(cost * 6 / 18, 2)
+    base <- setNames(list(display, social, round(cost - display - social, 2)), ids)
+    b$levers$ad <- NULL
+    b <- insert_after(b, "calendar", list(marketing = list(daily_base = base, flights = list())))
+    who <- if (nzchar(text_of(b$name))) b$name else text_of(b$id)
+    UPGRADE_NOTES <<- c(UPGRADE_NOTES, sprintf("%s: marketing reach %s%% (%s a day) became %s %s, %s %s and %s %s a day.",
+                                               who, format(round(100 * ad, 2)), money_text(cost),
+                                               names_of[1], money_text(base[[1]]), names_of[2], money_text(base[[2]]), names_of[3], money_text(base[[3]])))
+    b
+  })
+  UPGRADE_NOTES <<- c(UPGRADE_NOTES, "Every segment responds to each channel at 1: see Shoppers.")
+  W
+}
+
 # ---- Checking --------------------------------------------------------------------------
 
 # Every problem with a world, as list(path, message, tiles), where `tiles`
@@ -506,8 +578,8 @@ world_check <- function(W) {
   if (!is.list(W) || is.null(names(W))) { pb$add("", "a world file is a JSON object"); return(pb$get()) }
   if (!identical(W$kind, WORLD_KIND)) pb$add("kind", sprintf("must be \"%s\"", WORLD_KIND))
   if (!identical(as.integer(W$version), WORLD_VERSION)) pb$add("version", sprintf("must be %d", WORLD_VERSION))
-  pb$keys(W, "", c("kind", "version", "name", "seed", "season_days", "demand_events", "categories", "macro", "layouts", "stores", "families",
-                   "brands", "segments", "market"))
+  pb$keys(W, "", c("kind", "version", "name", "seed", "season_days", "demand_events", "categories", "marketing_channels", "macro", "layouts",
+                   "stores", "families", "brands", "segments", "market"))
   pb$str(W$name, "name")
   pb$int(W$seed, "seed", 1, .Machine$integer.max)
   days <- if (isTRUE(pb$int(W$season_days, "season_days", FIELDS$season$days$min, FIELDS$season$days$max))) W$season_days else MAX_SEASON_DAYS
@@ -515,14 +587,19 @@ world_check <- function(W) {
   check_demand_events(W$demand_events, days, pb)
 
   cats <- check_categories(W$categories, pb)
-  seg_ids <- check_segments(W$segments, cats$ids, pb)
+  chans <- check_channels(W$marketing_channels, pb)
+  seg_ids <- check_segments(W$segments, cats$ids, chans, pb)
   fam <- check_families(W$families, pb)
   area_ids <- if (is.list(W$macro) && is.list(W$macro$areas)) {
     vapply(W$macro$areas, function(a) if (is.list(a) && is.character(a$id) && length(a$id) == 1L) a$id else "", "")
   } else character()
-  brands <- check_brands(W$brands, fam, seg_ids, cats, area_ids[nzchar(area_ids)], days, pb)
+  brands <- check_brands(W$brands, fam, seg_ids, cats, chans, area_ids[nzchar(area_ids)], days, pb)
   layouts <- check_layouts(W$layouts, cats, pb)
+  before <- pb$n()
   check_macro(W$macro, seg_ids, pb)
+  # The flights' areas are read on the map, which macro_grids() takes to be
+  # sound: while the map has problems of its own, those are what's reported.
+  if (pb$n() == before) check_flight_homes(brands$flights, W$macro, pb)
   check_stores(W$stores, brands, layouts, W, pb)
   check_transport(W, pb)
   pb$get()
@@ -736,13 +813,31 @@ check_categories <- function(cats, pb) {
   list(ids = ids[ok], keys = keys[ok], names = ifelse(nzchar(names[ok]), names[ok], ids[ok]))
 }
 
-check_segments <- function(segs, cat_ids, pb) {
+# The market's marketing channels (none: a market with no marketing).
+# Returns the ids of those that are sound and used once, in the world's
+# order, for the checks that refer to them.
+CHANNEL_KEYS <- c("id", "name", "colour", names(FIELDS$channel))
+
+check_channels <- function(chans, pb) {
+  path <- "marketing_channels"
+  if (!isTRUE(pb$list_of(chans, path, 0, MAX_CHANNELS))) return(character())
+  ids <- unique_ids(chans, path, pb)
+  for (i in seq_along(chans)) {
+    x <- chans[[i]]; p <- item_path(path, i)
+    if (!isTRUE(pb$keys(x, p, CHANNEL_KEYS))) next
+    pb$str(x$name, join_path(p, "name"), 30); pb$colour(x$colour, join_path(p, "colour"))
+    for (k in names(FIELDS$channel)) pb$setting(x[[k]], join_path(p, k), FIELDS$channel[[k]])
+  }
+  ids[nzchar(ids) & !duplicated(ids) & grepl("^[A-Za-z0-9_-]{1,40}$", ids)]
+}
+
+check_segments <- function(segs, cat_ids, chan_ids, pb) {
   if (!isTRUE(pb$list_of(segs, "segments", 1, MAX_SEGMENTS))) return(character())
   ids <- unique_ids(segs, "segments", pb)
   for (i in seq_along(segs)) {
     s <- segs[[i]]; p <- item_path("segments", i)
     if (!is.list(s)) { pb$add(p, "must be an object"); next }
-    pb$keys(s, p, c("id", "name", "colour", names(FIELDS$segment), "category_taste", "offer_response"))
+    pb$keys(s, p, c("id", "name", "colour", names(FIELDS$segment), "category_taste", "offer_response", "marketing_response"))
     pb$str(s$name, join_path(p, "name")); pb$colour(s$colour, join_path(p, "colour"))
     for (k in names(FIELDS$segment)) pb$setting(s[[k]], join_path(p, k), FIELDS$segment[[k]])
     if (isTRUE(pb$per_key(s$category_taste, join_path(p, "category_taste"), cat_ids, 0, 5)) && length(cat_ids) &&
@@ -750,6 +845,8 @@ check_segments <- function(segs, cat_ids, pb) {
       pb$add(join_path(p, "category_taste"), "every category is at 0: shoppers must like something")
     }
     pb$fields(s$offer_response, join_path(p, "offer_response"), FIELDS$response)
+    R <- FIELDS$marketing_response
+    pb$per_key(s$marketing_response, join_path(p, "marketing_response"), chan_ids, R$min, R$max)
   }
   ids[nzchar(ids)]
 }
@@ -771,15 +868,16 @@ check_families <- function(fams, pb) {
 
 # Every brand. Returns, for the store checks, each brand's id, name and the
 # categories it sells.
-check_brands <- function(brands, fam, seg_ids, cats, area_ids, days, pb) {
-  if (!isTRUE(pb$list_of(brands, "brands", 1, MAX_BRANDS))) return(list(ids = character(), names = character(), sells = list(), online = logical()))
+check_brands <- function(brands, fam, seg_ids, cats, chan_ids, area_ids, days, pb) {
+  if (!isTRUE(pb$list_of(brands, "brands", 1, MAX_BRANDS))) return(list(ids = character(), names = character(), sells = list(), online = logical(), flights = list()))
   ids <- unique_ids(brands, "brands", pb)
   sells <- vector("list", length(brands))
   online <- logical(length(brands))
+  flights <- list()
   for (i in seq_along(brands)) {
     b <- brands[[i]]; p <- item_path("brands", i)
     if (!is.list(b)) { pb$add(p, "must be an object"); next }
-    pb$keys(b, p, c("id", "name", "family", "colour", "fit", "levers", "stock", "pricing", "loyalty", "range", "calendar", "online", "returns"))
+    pb$keys(b, p, c("id", "name", "family", "colour", "fit", "levers", "stock", "pricing", "loyalty", "range", "calendar", "marketing", "online", "returns"))
     online[i] <- check_online(b$online, join_path(p, "online"), pb)
     if (!is.null(b$returns)) pb$fields(b$returns, join_path(p, "returns"), FIELDS$returns)
     pb$str(b$name, join_path(p, "name")); pb$colour(b$colour, join_path(p, "colour"))
@@ -806,11 +904,78 @@ check_brands <- function(brands, fam, seg_ids, cats, area_ids, days, pb) {
     sells[[i]] <- unique(range$cat[nzchar(range$cat)])
     if (is.list(st)) check_plan(st$plan, join_path(p, "stock", "plan"), text_of(b$name), sells[[i]], cats, pb)
     check_calendar(b$calendar, join_path(p, "calendar"), text_of(b$name), range, cats, tiers, area_ids, setdiff(ids, ids[i]), days, pb)
+    if (!is.null(b$marketing)) flights <- c(flights, check_marketing(b$marketing, join_path(p, "marketing"), chan_ids, area_ids, days, pb))
   }
   fam_of <- vapply(brands, function(b) if (is.list(b)) text_of(b$family) else "", "")
   if (nzchar(fam$ours) && !any(fam_of == fam$ours)) pb$add("families", "our family has no brands")
   list(ids = ids, names = vapply(seq_along(brands), function(i) if (is.list(brands[[i]]) && nzchar(text_of(brands[[i]]$name))) brands[[i]]$name else ids[i], ""),
-       sells = sells, online = online)
+       sells = sells, online = online, flights = flights)
+}
+
+# A brand's marketing plan (marketing.R): its base spend on each of the
+# market's channels, in dollars a day, and its flights. A flight is on one
+# channel, runs on its weekdays (none listed: every day) from one day to
+# the same or a later one, in its areas (none listed: everywhere, outside
+# every area too), and adds dollars a day or multiplies the day's spend,
+# solid or building up over its ramp days. Returns each flight whose areas
+# are sound, as list(path, areas), for check_flight_homes().
+FLIGHT_KEYS <- c("id", "name", "channel", "from", "to", "weekdays", "areas", "mode", "amount", "shape", "ramp_days")
+
+check_marketing <- function(m, path, chan_ids, area_ids, days, pb) {
+  if (!isTRUE(pb$keys(m, path, c("daily_base", "flights")))) return(list())
+  B <- FIELDS$marketing$daily_base
+  pb$per_key(m$daily_base, join_path(path, "daily_base"), chan_ids, B$min, B$max)
+  fp <- join_path(path, "flights")
+  if (!isTRUE(pb$list_of(m$flights, fp, 0, MAX_FLIGHTS))) return(list())
+  unique_ids(m$flights, fp, pb)
+  F <- FIELDS$flight
+  sound <- list()
+  for (k in seq_along(m$flights)) {
+    x <- m$flights[[k]]; p <- item_path(fp, k)
+    if (!isTRUE(pb$keys(x, p, FLIGHT_KEYS))) next
+    pb$str(x$name, join_path(p, "name"), 60)
+    if (!(is.character(x$channel) && length(x$channel) == 1L && x$channel %in% chan_ids)) {
+      pb$add(join_path(p, "channel"), sprintf("no channel called %s", json_value(x$channel, "")))
+    }
+    ok_days <- isTRUE(pb$int(x$from, join_path(p, "from"), 1, days)) & isTRUE(pb$int(x$to, join_path(p, "to"), 1, days))
+    if (ok_days && x$to < x$from) { pb$add(join_path(p, "to"), sprintf("day %d is before its first day, %d", x$to, x$from)); ok_days <- FALSE }
+    wp <- join_path(p, "weekdays"); wd <- x$weekdays
+    if (is.null(wd)) {                                    # missing: reported with the flight's keys
+    } else if (!is.list(wd) || (length(wd) && !is.null(names(wd)))) pb$add(wp, "must be a list of weekdays")
+    else {
+      wd <- vapply(wd, text_of, "")
+      bad <- which(!(wd %in% DAYS))
+      for (j in bad) pb$add(item_path(wp, j), sprintf("must be one of %s", paste(DAYS, collapse = ", ")))
+      if (anyDuplicated(wd)) pb$add(wp, "lists a weekday twice")
+      if (ok_days && !length(bad) && !length(entry_days(x$from, x$to, wd))) {
+        pb$add(wp, sprintf("none of them falls between day %d and day %d: it never runs", x$from, x$to))
+      }
+    }
+    ap <- join_path(p, "areas")
+    n_before <- pb$n()
+    if (!is.null(x$areas)) check_id_list(x$areas, ap, area_ids, "area", pb)
+    if (!is.null(x$areas) && pb$n() == n_before) sound[[length(sound) + 1L]] <- list(path = ap, areas = vapply(x$areas, text_of, ""))
+    mode_ok <- isTRUE(one_of(x$mode, join_path(p, "mode"), FLIGHT_MODES, pb)) && !is.null(x$mode)
+    if (mode_ok) pb$setting(x$amount, join_path(p, "amount"), F[[x$mode]]) else pb$num(x$amount, join_path(p, "amount"))
+    one_of(x$shape, join_path(p, "shape"), FLIGHT_SHAPES, pb)
+    pb$setting(x$ramp_days, join_path(p, "ramp_days"), F$ramp_days)
+  }
+  sound
+}
+
+# A flight whose areas hold no homes would spend on no one. Read on the map
+# (a sound one: world_check() runs this once check_macro() has passed it):
+# each area's share of the homes, as marketing.R spreads spend by. No areas
+# listed is everywhere, which holds every home.
+check_flight_homes <- function(flights, M, pb) {
+  if (!length(flights)) return(invisible())
+  g <- macro_grids(M)
+  ids <- vapply(M$areas, function(a) a$id, "")
+  w <- area_home_shares(g$land, g$density, g$area, length(ids) + 1L)
+  for (f in flights) {
+    if (length(f$areas) && !(sum(w[match(f$areas, ids)]) > 0)) pb$add(f$path, "its areas have no homes on the map: its spend would reach no one")
+  }
+  invisible()
 }
 
 # A brand's online store: whether it has one, and, either way, its delivery
@@ -1242,8 +1407,10 @@ world_install <- function(W) {
   LAYOUT_FACES <<- matrix(vapply(PLANS, function(rows) rack_faces(do.call(rbind, strsplit(rows, "")), FIXTURES), numeric(N_CATS)),
                           ncol = N_CATS, byrow = TRUE)                  # layout x category: rack faces (floors.R)
 
-  # The map and the stores on it.
+  # The map and the stores on it, and the season's marketing, spread over
+  # the map's homes (marketing.R).
   macro_install(W$macro)
+  marketing_install(W)
   st <- W$stores
   STORES <<- data.frame(id = chr(st, "id"), name = chr(st, "name"), short = chr(st, "short"),
                         brand = match(chr(st, "brand"), BRANDS$id), format = match(chr(st, "layout"), FORMATS),
@@ -1360,13 +1527,14 @@ read_text <- function(path) paste(readLines(path, warn = FALSE, encoding = "UTF-
 
 world_load_file <- function(path, prefab_dir = NULL) world_load(read_text(path), prefab_dir)
 
-# A world file's problems, and the world as this version of the model
-# reads it (upgraded, prefab layouts inline), for the page to edit.
+# A world file's problems, the world as this version of the model reads it
+# (upgraded, prefab layouts inline), for the page to edit, and what the
+# upgrade changed, a line each (UPGRADE_NOTES; none for a current file).
 world_check_file <- function(path, prefab_dir = NULL) {
   W <- tryCatch(world_upgrade(world_parse(read_text(path))), error = function(e) e)
-  if (inherits(W, "error")) return(list(problems = list(list(path = "", message = conditionMessage(W), tiles = NULL)), text = NULL))
+  if (inherits(W, "error")) return(list(problems = list(list(path = "", message = conditionMessage(W), tiles = NULL)), text = NULL, notes = I(character())))
   if (!is.null(prefab_dir)) W <- world_resolve(W, prefab_dir)
-  list(problems = world_check(W), text = world_text(W))
+  list(problems = world_check(W), text = world_text(W), notes = I(UPGRADE_NOTES))
 }
 
 world_preview_file <- function(path) {

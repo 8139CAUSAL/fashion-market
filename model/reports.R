@@ -88,11 +88,12 @@ world_schema <- function() {
        allocations = ALLOCATIONS, map_chars = as.list(MAP_CHARS),
        replenish_rules = REPLENISH_RULES, markdown_which = MARKDOWN_WHICH, markdown_modes = MARKDOWN_MODES, weekdays = DAYS,
        floor_codes = as.list(FLOOR_CODES), floor_key = FLOOR_KEY, rack_code = RACK_CODE, category_keys = CATEGORY_KEYS,
-       calendar_on = CALENDAR_ON, world_version = WORLD_VERSION, layout_version = LAYOUT_VERSION,
+       calendar_on = CALENDAR_ON, flight_modes = FLIGHT_MODES, flight_shapes = FLIGHT_SHAPES,
+       world_version = WORLD_VERSION, layout_version = LAYOUT_VERSION,
        limits = list(brands = MAX_BRANDS, stores = MAX_STORES, segments = MAX_SEGMENTS, tiers = MAX_TIERS, areas = MAX_AREAS,
                      map_tiles = MAX_MAP_TILES, households = MAX_HOUSEHOLDS, layout_w = MAX_LAYOUT_W, layout_h = MAX_LAYOUT_H,
                      categories = MAX_CATEGORIES, products = MAX_PRODUCTS, offers = MAX_OFFERS,
-                     demand_events = MAX_DEMAND_EVENTS),
+                     demand_events = MAX_DEMAND_EVENTS, channels = MAX_CHANNELS, flights = MAX_FLIGHTS),
        wages = as.list(WAGE), return_reasons = RETURN_REASONS, line_states = LINE_STATES)
 }
 
@@ -125,7 +126,7 @@ report_market <- function() {
       promo = STORES$brand[s] %in% running)),
     brands = lapply(seq_len(N_BRANDS), function(b) list(
       name = BRANDS$name[b], colour = BRANDS$colour[b], family = BRANDS$family[b], ours = OURS_B[b],
-      price = pos[b], ad = LEVERS$ad$value[b],
+      price = pos[b],
       cashiers = LEVERS$cashiers$value[b], assistants = LEVERS$assistants$value[b],
       on_today = lapply(today_promos$k[running == b], function(k) list(name = cal$pr$name[k], depth = cal$pr$depth[k], to = cal$pr$to[k],
                                                                        on = promo_on_text(b, cal$pr$cover[k, ]), reach = promo_reach_text(b, k))),
@@ -175,14 +176,18 @@ appeal_parts <- function(h) {
   pr <- promo_heard(promo_reach(h))
   cover <- window_cover()
   buzz <- buzz_of(h)[1, ]
-  parts_of <- function(b, price, trip, place, pull) {
+  # The pull of the marketing it has seen toward each brand's stores, and
+  # its online stores, at its area bin and segment (marketing.R).
+  seen <- function(table, b) mk$marketing[[table]][cbind(hh$bin[h], seg, b)]
+  parts_of <- function(b, price, trip, place, pull, marketing) {
     tier <- mk$tier[h, b]; bt <- cbind(b, tier)
     cbind(
       taste = P$taste_w * hh$taste[h, b],
       range = range_value(rep(seg, length(b)), b),
       loyalty = TIER_PULL[bt],
       price = -P$price_w * SEGMENTS$price[seg] * TIER_PRICE[bt] * log(price),
-      promotion = PROMO_W * SEGMENTS$promo[seg] * pr$heard[1, b] + AD_W * LEVERS$ad$value[b],
+      promotion = PROMO_W * SEGMENTS$promo[seg] * pr$heard[1, b],
+      marketing = marketing,
       distance = trip,
       memory = -P$grudge_w * TIER_MEMORY[bt] * mk$grudge[h, b],
       word_of_mouth = P$wom * buzz[b],
@@ -191,19 +196,20 @@ appeal_parts <- function(h) {
       returns = pull * cover[b])
   }
   price <- price_position()[b] * (1 - pr$off[1, b]) * (1 - mk$at$coupon[h, b])
-  parts <- parts_of(b, price, -mk$tcost[h, s], FORMAT_APPEAL[STORES$format], RETURN_PULL[["store"]])
+  parts <- parts_of(b, price, -mk$tcost[h, s], FORMAT_APPEAL[STORES$format], RETURN_PULL[["store"]], seen("store", b))
   reach <- mk$km[h, s] <= SEGMENTS$radius_km[seg] * TIER_RADIUS[cbind(b, mk$tier[h, b])]
   bo <- which(ONLINE$on)
   online <- NULL
   if (length(bo)) {
     price_o <- price_position()[bo] * (1 - pr$off[1, bo]) * (1 - mk$at$coupon[h, bo]) * (1 + delivery_share()[bo])
-    online <- parts_of(bo, price_o, numeric(length(bo)), SEGMENTS$online[seg] - DELIVERY_W * ONLINE$delivery_days[bo], RETURN_PULL[["online"]])
+    online <- parts_of(bo, price_o, numeric(length(bo)), SEGMENTS$online[seg] - DELIVERY_W * ONLINE$delivery_days[bo], RETURN_PULL[["online"]],
+                       seen("online", bo))
   }
   list(parts = parts, appeal = ifelse(reach, rowSums(parts), NA), reach = reach,
        online_brands = bo, online = online, online_appeal = if (length(bo)) rowSums(online) else numeric())
 }
 APPEAL_LABELS <- c(taste = "their own taste for the brand", range = "what the brand sells", loyalty = "their loyalty to the brand", price = "the prices",
-                   promotion = "promotions and marketing", distance = "the trip", memory = "bad visits they remember",
+                   promotion = "promotions", marketing = "marketing they've seen", distance = "the trip", memory = "bad visits they remember",
                    word_of_mouth = "word of mouth", store = "the store itself", offers = "an offer they hold", returns = "the return window")
 
 # One household, as the Market tab's card shows it: its appeal for each
@@ -256,6 +262,15 @@ shopper_panel <- function(h) {
 
 # ---- Strategy ------------------------------------------------------------------------------
 
+# Today's marketing spend, dollars a day, our brands' average beside the
+# competitors': from 0 to the highest brand's, rounded up to the next $50
+# (at least $50, so a market spending nothing still has a scale).
+marketing_lever <- function() {
+  spend <- MARKETING$marketing[, day]
+  list(name = "marketing", label = "Marketing ($ a day)", min = 0, max = 50 * max(1, ceiling(max(spend) / 50)), step = 0.01, format = "money",
+       ours = ours_mean(spend), competitors = rivals_mean(spend), each = I(spend))
+}
+
 # `forecast` is the series the forecast is for (forecast.R).
 report_strategy <- function(forecast = "ours") {
   dd <- days_so_far()
@@ -263,7 +278,8 @@ report_strategy <- function(forecast = "ours") {
   pos <- price_position()
   levers <- c(list(list(name = "price", label = "Price position", min = 0, max = max(2, ceiling(max(pos) * 4) / 4), step = 0.01, format = "num2",
                         ours = ours_mean(pos), competitors = rivals_mean(pos), each = I(pos))),
-              lapply(c("ad", "cashiers", "assistants"), function(n) {
+              list(marketing_lever()),
+              lapply(c("cashiers", "assistants"), function(n) {
     L <- LEVERS[[n]]
     list(name = n, label = L$label, min = L$min, max = L$max, step = L$step, format = L$format,
          ours = ours_mean(L$value), competitors = rivals_mean(L$value), each = I(L$value))
@@ -335,7 +351,7 @@ contribution <- function(dd = days_so_far()) {
     if (stores) brand_of_stores(x) else x
   }
   staff <- by_day("staff_cost", TRUE); logistics <- by_day("logistics", TRUE)
-  ads <- by_day("ad_cost"); offers <- by_day("offer_cost"); writedown <- by_day("writedown")
+  ads <- by_day("marketing"); offers <- by_day("offer_cost"); writedown <- by_day("writedown")
   deliveries <- by_day("deliveries", TRUE); shipped <- by_day("shipped", TRUE)
   refunds <- by_day("refunds", TRUE); back <- by_day("ret_back_cost", TRUE); lost <- by_day("ret_lost_cost", TRUE)
   ret_units <- by_day("ret_units", TRUE); lost_units <- by_day("ret_lost_units", TRUE)
@@ -884,6 +900,9 @@ report_scorecard <- function() {
 # them (cost of goods net of the returns back in stock and those written
 # off, the returns written off at cost, online orders' costs, the delivery
 # charges shoppers paid, and return postage).
+# Marketing is followed by charged spend on each channel (spend_<channel
+# id>), then each channel's pressure on the average household
+# (pressure_<channel id>, from 0 to 1, to four decimal places).
 export_csv <- function() {
   dd <- seq_len(days_complete())
   if (!length(dd)) return("day,week,brand\n")
@@ -914,10 +933,23 @@ export_csv <- function() {
                     full_price_value = round(pick(by_brand(per_outlet("full"))), 2), units = pick(by_brand(per_outlet("units"))),
                     cost_of_goods = round(pick(by_brand(cogs)), 2), returns_written_off_at_cost = round(pick(by_brand(per_day("ret_lost_cost"))), 2),
                     staff_cost = round(pick(by_brand(per_day("staff_cost"))), 2),
-                    marketing = round(tally$ad_cost[i], 2), offers = round(tally$offer_cost[i], 2),
+                    marketing = round(tally$marketing[i], 2), offers = round(tally$offer_cost[i], 2),
                     logistics = round(pick(by_brand(per_day("logistics"))), 2),
                     online_fulfilment = round(tally$fulfilment[i], 2), online_shipping = round(tally$shipping[i], 2),
                     delivery_charges = round(tally$delivery[i], 2), return_postage = round(tally$post_cost[i], 2))
+  channel_columns <- function(x, prefix, digits) {
+    if (!N_CHANNELS) return(data.frame(row.names = seq_len(nrow(rows))))
+    values <- vapply(seq_len(N_CHANNELS), function(k) {
+      round(x[cbind(rows$day, rows$brand, rep.int(k, nrow(rows)))], digits)
+    }, numeric(nrow(rows)))
+    if (N_CHANNELS == 1L) values <- matrix(values, ncol = 1L)
+    colnames(values) <- paste0(prefix, CHANNEL_IDS)
+    as.data.frame(values, check.names = FALSE)
+  }
+  spend <- channel_columns(tally$spend, "spend_", 2L)
+  pressure <- channel_columns(tally$pressure, "pressure_", 4L)
+  marketing_at <- match("marketing", names(out))
+  out <- cbind(out[seq_len(marketing_at)], spend, pressure, out[seq.int(marketing_at + 1L, ncol(out))])
   csv_field <- function(x) { x <- trimws(as.character(x)); ifelse(grepl("[,\"]", x), paste0("\"", gsub("\"", "\"\"", x), "\""), x) }
   paste(c(paste(names(out), collapse = ","), apply(out, 1, function(r) paste(csv_field(r), collapse = ","))), collapse = "\n")
 }

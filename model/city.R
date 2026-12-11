@@ -136,8 +136,10 @@ check_macro <- function(M, seg_ids, pb) {
   }
   homes <- check_grid(M$tiles, join_path(path, "tiles"), M$width, M$height, names(MAP_CHARS), "tile", pb)
   check_grid(M$area_tiles, join_path(path, "area_tiles"), M$width, M$height, c(".", keys), "area key", pb)
-  if (!is.null(homes) && is.numeric(M$households) && M$households > 0 && !any(homes %in% as.character(1:9))) {
-    pb$add(join_path(path, "tiles"), "no home tiles for the households to live on")
+  # Refused whatever the households: with no homes there's no one to sell
+  # to, and marketing spend has no areas to be spread over (marketing.R).
+  if (!is.null(homes) && !any(homes %in% as.character(1:9))) {
+    pb$add(join_path(path, "tiles"), "no home tiles: nowhere for households to live, or for marketing to reach")
   }
 }
 

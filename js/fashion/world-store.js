@@ -140,7 +140,7 @@ export function countChanges(draft, installed) {
   n += listChanges(md.areas, mi.areas);
   n += listChanges(md.parking, mi.parking);
   n += listChanges(md.venues, mi.venues);
-  for (const k of ["categories", "layouts", "stores", "families", "brands", "segments"]) n += listChanges(d[k], i[k]);
+  for (const k of ["categories", "marketing_channels", "layouts", "stores", "families", "brands", "segments"]) n += listChanges(d[k], i[k]);
   n += listChanges(d.demand_events, i.demand_events);
   const catOrder = (w) => JSON.stringify((w.categories ?? []).map((c) => c.id));
   if (!listChanges(d.categories, i.categories) && catOrder(d) !== catOrder(i)) n++;
@@ -177,13 +177,36 @@ export class WorldStore extends EventTarget {
   }
 
   // A draft kept from an older version of the model: `read` (the model's
-  // CHECK_WORLD) gives it as this version reads it, or it's dropped.
+  // CHECK_WORLD) gives it as this version reads it, with what converting
+  // it changed, a line each. A draft that reads but has problems stays the
+  // draft (Check and run lists them). One that can't be read at all isn't
+  // the draft any more, and is never dropped unsaid: what's returned says
+  // why, and holds its text so the page can offer it as a file. A draft the
+  // model finds a problem with as a whole (path "": not a world at all,
+  // such as a JSON list) counts as one that can't be read.
+  // Returns null (nothing to do), { notes }, or { error, text }.
   async upgradeSaved(read, version) {
-    if (this.draft || !this.savedDraft) return;
-    let v = null;
-    try { v = JSON.parse(this.savedDraft).version; } catch { v = null; }
-    if (v === version) return;
-    try { this.savedDraft = (await read(this.savedDraft))?.text ?? null; } catch { this.savedDraft = null; }
+    if (this.draft || !this.savedDraft) return null;
+    const text = this.savedDraft;
+    let v;
+    try { v = JSON.parse(text).version; } catch (e) {
+      this.savedDraft = null;
+      return { error: `It isn't a JSON file any more: ${e.message}`, text };
+    }
+    if (v === version) return null;
+    let out;
+    try { out = await read(text); } catch (e) {
+      this.savedDraft = null;
+      return { error: `The model's check of it failed: ${e?.message ?? e}`, text };
+    }
+    const whole = (out?.problems ?? []).filter((p) => !p.path);
+    if (!out?.text || whole.length) {
+      this.savedDraft = null;
+      const why = (out?.problems ?? []).map((p) => `${p.path ? `${p.path}: ` : ""}${p.message}`).join("\n");
+      return { error: `The model couldn't read it${why ? `:\n${why}` : "."}`, text };
+    }
+    this.savedDraft = out.text;
+    return { notes: out.notes ?? [] };
   }
 
   // The draft becomes exactly the installed world (after a Setup of it).

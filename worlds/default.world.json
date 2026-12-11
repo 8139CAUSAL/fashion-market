@@ -1,6 +1,6 @@
 {
   "kind": "fashion-world",
-  "version": 11,
+  "version": 12,
   "name": "Four-district city",
   "seed": 1,
   "season_days": 91,
@@ -63,6 +63,41 @@
       "colour": "#8a5a2e",
       "try_on": true,
       "price": 50
+    }
+  ],
+  "marketing_channels": [
+    {
+      "id": "brand_display",
+      "name": "Brand & Display",
+      "colour": "#4a3aa7",
+      "half_sat": 100,
+      "slope": 1,
+      "decay": 0.7,
+      "shop": 0.01,
+      "appeal": 0.5,
+      "online_lean": 0
+    },
+    {
+      "id": "paid_social",
+      "name": "Paid Social",
+      "colour": "#eb6834",
+      "half_sat": 80,
+      "slope": 1,
+      "decay": 0.4,
+      "shop": 0.04,
+      "appeal": 0.25,
+      "online_lean": 0.2
+    },
+    {
+      "id": "paid_search",
+      "name": "Paid Search",
+      "colour": "#1baf7a",
+      "half_sat": 60,
+      "slope": 1,
+      "decay": 0.1,
+      "shop": 0,
+      "appeal": 0.3,
+      "online_lean": 0.6
     }
   ],
   "macro": {
@@ -1150,7 +1185,7 @@
       "family": "ours",
       "colour": "#eb6834",
       "fit": {"value_seekers": 0.3, "trend_followers": 0.3, "quality_loyalists": 0.3, "convenience": 0.3},
-      "levers": {"price": 1, "ad": 0.4, "cashiers": 1, "assistants": 1, "skill": 1, "scan_s": 12},
+      "levers": {"price": 1, "cashiers": 1, "assistants": 1, "skill": 1, "scan_s": 12},
       "stock": {
         "allocation": "flat",
         "season_buy": 1,
@@ -1546,6 +1581,37 @@
           }
         ]
       },
+      "marketing": {
+        "daily_base": {"brand_display": 70, "paid_social": 60, "paid_search": 50},
+        "flights": [
+          {
+            "id": "spring_social_push",
+            "name": "Spring social push",
+            "channel": "paid_social",
+            "from": 15,
+            "to": 28,
+            "weekdays": [],
+            "areas": ["old_town", "eastfield"],
+            "mode": "add",
+            "amount": 90,
+            "shape": "solid",
+            "ramp_days": 1
+          },
+          {
+            "id": "midseason_awareness",
+            "name": "Mid-season awareness",
+            "channel": "brand_display",
+            "from": 36,
+            "to": 56,
+            "weekdays": ["Fri", "Sat", "Sun"],
+            "areas": [],
+            "mode": "mult",
+            "amount": 2,
+            "shape": "ramp",
+            "ramp_days": 5
+          }
+        ]
+      },
       "online": {
         "on": true,
         "delivery_days": 3,
@@ -1562,7 +1628,7 @@
       "family": "ours",
       "colour": "#e87ba4",
       "fit": {"value_seekers": 0.3, "trend_followers": 0.3, "quality_loyalists": 0.3, "convenience": 0.3},
-      "levers": {"price": 1, "ad": 0.4, "cashiers": 1, "assistants": 1, "skill": 1, "scan_s": 12},
+      "levers": {"price": 1, "cashiers": 1, "assistants": 1, "skill": 1, "scan_s": 12},
       "stock": {
         "allocation": "flat",
         "season_buy": 1,
@@ -1864,6 +1930,10 @@
           }
         ]
       },
+      "marketing": {
+        "daily_base": {"brand_display": 70, "paid_social": 60, "paid_search": 50},
+        "flights": []
+      },
       "online": {
         "on": true,
         "delivery_days": 3,
@@ -1880,7 +1950,7 @@
       "family": "value_co",
       "colour": "#2a78d6",
       "fit": {"value_seekers": 0.8, "trend_followers": -0.2, "quality_loyalists": -0.6, "convenience": 0.2},
-      "levers": {"price": 1, "ad": 0.3, "cashiers": 1, "assistants": 0, "skill": 1, "scan_s": 10},
+      "levers": {"price": 1, "cashiers": 1, "assistants": 0, "skill": 1, "scan_s": 10},
       "stock": {
         "allocation": "flat",
         "season_buy": 1,
@@ -2174,6 +2244,10 @@
         ],
         "offers": []
       },
+      "marketing": {
+        "daily_base": {"brand_display": 52.5, "paid_social": 45, "paid_search": 37.5},
+        "flights": []
+      },
       "online": {
         "on": false,
         "delivery_days": 4,
@@ -2190,7 +2264,7 @@
       "family": "premium_co",
       "colour": "#4a3aa7",
       "fit": {"value_seekers": -0.8, "trend_followers": 0.1, "quality_loyalists": 0.9, "convenience": -0.1},
-      "levers": {"price": 1, "ad": 0.5, "cashiers": 2, "assistants": 2, "skill": 1.2, "scan_s": 14},
+      "levers": {"price": 1, "cashiers": 2, "assistants": 2, "skill": 1.2, "scan_s": 14},
       "stock": {
         "allocation": "flat",
         "season_buy": 1,
@@ -2426,6 +2500,10 @@
         ],
         "offers": []
       },
+      "marketing": {
+        "daily_base": {"brand_display": 87.5, "paid_social": 75, "paid_search": 62.5},
+        "flights": []
+      },
       "online": {
         "on": true,
         "delivery_days": 2,
@@ -2442,7 +2520,7 @@
       "family": "fast_co",
       "colour": "#1baf7a",
       "fit": {"value_seekers": 0.1, "trend_followers": 0.9, "quality_loyalists": -0.5, "convenience": 0.1},
-      "levers": {"price": 1, "ad": 0.6, "cashiers": 1, "assistants": 1, "skill": 0.9, "scan_s": 12},
+      "levers": {"price": 1, "cashiers": 1, "assistants": 1, "skill": 0.9, "scan_s": 12},
       "stock": {
         "allocation": "flat",
         "season_buy": 1,
@@ -2802,6 +2880,10 @@
         ],
         "offers": []
       },
+      "marketing": {
+        "daily_base": {"brand_display": 105, "paid_social": 90, "paid_search": 75},
+        "flights": []
+      },
       "online": {
         "on": true,
         "delivery_days": 4,
@@ -2842,6 +2924,7 @@
         "loungewear": 1
       },
       "offer_response": {"shop": 0.9, "appeal": 0.9},
+      "marketing_response": {"brand_display": 0.8, "paid_social": 1, "paid_search": 1.1},
       "online": -1.4,
       "returns": 1,
       "car_share": 1
@@ -2874,6 +2957,7 @@
         "loungewear": 1.5
       },
       "offer_response": {"shop": 0.3, "appeal": 0.4},
+      "marketing_response": {"brand_display": 1.2, "paid_social": 1.6, "paid_search": 1},
       "online": -0.2,
       "returns": 1,
       "car_share": 1
@@ -2906,6 +2990,7 @@
         "loungewear": 1
       },
       "offer_response": {"shop": 0.05, "appeal": 0.1},
+      "marketing_response": {"brand_display": 1.1, "paid_social": 0.5, "paid_search": 0.8},
       "online": -0.8,
       "returns": 1,
       "car_share": 1
@@ -2938,6 +3023,7 @@
         "loungewear": 1
       },
       "offer_response": {"shop": 0.35, "appeal": 0.4},
+      "marketing_response": {"brand_display": 0.9, "paid_social": 1, "paid_search": 1.4},
       "online": 0.2,
       "returns": 1,
       "car_share": 1

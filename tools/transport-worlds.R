@@ -20,7 +20,11 @@
 # plan: a cross of corridors with entrances north (onto the plaza), east
 # (onto the plaza beside the lot) and storefronts a-d in the four corners.
 
-transport_base <- function(root) world_read(file.path(root, "worlds", "default.world.json"))
+transport_base <- function(root) {
+  W <- world_read(file.path(root, "worlds", "default.world.json"))
+  W$brands <- lapply(W$brands, function(b) { b$marketing$flights <- list(); b })
+  W
+}
 
 tiles_blank <- function(W, H, ch = ".") matrix(ch, H, W)
 put <- function(m, r, c, ch) { for (rr in r) for (cc in c) m[rr + 1L, cc + 1L] <- ch; m }

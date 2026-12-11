@@ -94,6 +94,7 @@ start_day <- function() {
   morning()                              # stock lands and arrives, the calendar orders and marks down (stock.R)
   prices_today()                         # the promotions running today (calendar.R)
   offers_morning()                       # today's offers go out (offers.R)
+  mk$marketing <<- marketing_today()     # the pressure of every brand's marketing, as tables by area bin and segment (marketing.R)
   back <- returns_morning()              # returns due today: posted now, or a trip to a store (returns.R)
   mk$park_fail <<- mk$park_fail * P$memory   # a facility found full is remembered, and fades as a bad visit does
   hh <- mk$hh
@@ -106,10 +107,10 @@ start_day <- function() {
   # Some store within reach (of each brand, the nearest against the
   # radius, by the household's way there), or any online store.
   reach_any <- .rowSums(mk$near_km <= radius_km(all_h), n, N_BRANDS) > 0 | any(ONLINE$on)
-  ad <- LEVERS$ad$value
+  lift <- mk$marketing$lift[cbind(hh$bin, seg)]   # marketing's lift in each household's chance of shopping, by its area bin and segment
   shop <- SEGMENTS$shop[seg] * DOW_TRAFFIC[dow] * season_curve(day) * DEMAND_EVENT[day] *
     sqrt(pmax(0, mk$budget_left / hh$budget)) *
-    (1 + AD_SHOP * mean(ad) + PROMO_SHOP * SEGMENTS$promo[seg] * heard) * mk$at$shop * reach_any
+    (1 + lift + PROMO_SHOP * SEGMENTS$promo[seg] * heard) * mk$at$shop * reach_any
   i <- which(runif(n) < shop)
   m <- length(i)
   buzz <- buzz_of(i)                     # word of mouth on the patch each of them lives on, by brand
@@ -144,7 +145,7 @@ start_day <- function() {
     sg <- seg[hi]
     price <- price_position()[b] * (1 - pr$off[hb]) * (1 - mk$at$coupon[hb]) * (1 + delivery_share()[b])
     Vo <- P$taste_w * hh$taste[hb] + range_value(sg, b) + TIER_PULL[bt] - P$price_w * SEGMENTS$price[sg] * TIER_PRICE[bt] * log(price) +
-      PROMO_W * SEGMENTS$promo[sg] * pr$heard[hb] + AD_W * ad[b] -
+      PROMO_W * SEGMENTS$promo[sg] * pr$heard[hb] + mk$marketing$online[cbind(hh$bin[hi], sg, b)] -
       P$grudge_w * TIER_MEMORY[bt] * mk$grudge[hb] + P$wom * buzz[cbind(rep.int(seq_len(m), k), b)] + mk$at$util[hb] +
       SEGMENTS$online[sg] - DELIVERY_W * ONLINE$delivery_days[b] + RETURN_PULL[["online"]] * cover_now()[b] + gumbel(m * k)
     dim(Vo) <- c(m, k)

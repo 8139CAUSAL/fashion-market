@@ -30,7 +30,10 @@ init_tally <- function() {
     delivery = matrix(0, D, N_BRANDS),                                                     # online: orders, their costs, and delivery charges paid
     post_parcels = matrix(0, D, N_BRANDS), post_cost = matrix(0, D, N_BRANDS),             # returns by post
     wallet_refunds = array(0, c(D, N_SEGMENTS, N_BRANDS)),
-    staff_cost = matrix(0, D, N_STORES), ad_cost = matrix(0, D, N_BRANDS), offer_cost = matrix(0, D, N_BRANDS),
+    staff_cost = matrix(0, D, N_STORES), offer_cost = matrix(0, D, N_BRANDS),
+    marketing = matrix(0, D, N_BRANDS),                              # marketing spend: the sum of the brand's channels (marketing.R)
+    spend = array(0, c(D, N_BRANDS, N_CHANNELS)),                    # ... on each channel
+    pressure = array(0, c(D, N_BRANDS, N_CHANNELS)),                 # each channel's pressure on the average household (0 to 1)
     deliveries = matrix(0, D, N_STORES), shipped = matrix(0, D, N_STORES), logistics = matrix(0, D, N_STORES),   # charged as stock leaves the DC
     writedown = matrix(0, D, N_BRANDS),                              # stock left at the season's end, less what it fetches
     fr_wait = matrix(0, D, N_STORES), fr_waits = matrix(0, D, N_STORES),
@@ -113,7 +116,9 @@ tally_day <- function(t = Inf) {
 
   staff_n <- S$cashiers * WAGE[["cashier"]] + S$assistants * WAGE[["assistant"]]
   tally$staff_cost[i, ] <<- staff_n * span / 3600
-  tally$ad_cost[i, ] <<- LEVERS$ad$value * AD_COST * span / DAY_S
+  tally$spend[i, , ] <<- MARKETING$spend[, , i] * span / DAY_S         # each channel's charged spend, as the day goes
+  tally$marketing[i, ] <<- MARKETING$marketing[, i] * span / DAY_S     # ... and their sum
+  tally$pressure[i, , ] <<- MARKETING$pressure[, , i]
   tally$offer_cost[i, ] <<- today$offer_cost
   tally$deliveries[i, ] <<- today$deliveries
   tally$shipped[i, ] <<- today$shipped

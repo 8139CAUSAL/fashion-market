@@ -312,6 +312,12 @@ stock written down at the season's end), and a CSV export of the daily
 results: gross sales, returns (units and value), net sales, each split by
 channel, and every cost.
 
+After \`marketing\`, the CSV records each channel's charged spend as
+\`spend_<channel id>\` and its pressure on the average household as
+\`pressure_<channel id>\` (0 to 1, to four decimal places). The channel
+definitions, segment responses and each brand's plan are in the exported
+world JSON.
+
 ### Funnel
 
 In market → visited → picked items → past the fitting rooms → kept → paid,
@@ -398,7 +404,7 @@ hold nothing.
 The seven sections that set the world and the market:
 
 - **Brands.** Families (exactly one is ours) and their brands, each with its
-  price change, marketing, staffing, stock rules, plan by category, and
+  price change, staffing, stock rules, plan by category, and
   loyalty tiers: the share of households that starts in each, and the
   season's spend that earns it. Each brand may run an online store
   (off unless switched on): its delivery days, the delivery charge to the
@@ -414,8 +420,14 @@ The seven sections that set the world and the market:
   does. Problems show in red as you edit.
 - **Shoppers.** The categories; the segments (how they shop, how far they'll
   travel, their taste for each category, for each brand and for shopping
-  online, how often they return what they buy, their hidden response to
-  offers); and the market-wide weights.
+  online, how often they return what they buy, their response to each
+  marketing channel, and their hidden response to offers); the marketing
+  channels and their response curves; and the market-wide weights.
+- **Marketing.** Each brand's base spend on every channel, every day, and
+  its flights: dated changes that add spend or multiply it, on chosen
+  weekdays and areas, in full or building up. The preview shows the model's
+  daily spend by channel and the pressure on the average household. The
+  channels and each segment's response to them are set under Shoppers.
 - **Offers.** Each brand's named coupons: days, discount, cost to send, the
   share of households reached that it's sent to and the share of those held
   out, the tiers and areas it reaches, and the brands where it's good.
@@ -658,7 +670,8 @@ in the reports as the visits and purchases it wins or loses.
    weekday, the point in the season, the season's demand events (the day's
    multiplier), how much budget is left, the promotions
    that reach it (by how much of each brand's range in the stores they
-   cover), marketing, and any offers it holds.
+   cover), each channel's marketing pressure times that segment's response,
+   and any offers it holds.
 2. A household in the market weighs every store in its reach, and every
    online store, against staying home, using a multinomial logit. A store's
    appeal is the sum of: the household's taste for the brand; what the brand
@@ -666,7 +679,8 @@ in the reports as the visits and purchases it wins or loses.
    brand selling none of them is never chosen); the pull of the household's
    loyalty tier with the brand; its price sensitivity (smaller, the more
    loyal it is) times the brand's price position, less what its promotions
-   take off; promotions and marketing; the trip (its generalized cost, by
+   take off; promotions and each marketing channel's pressure, times that
+   segment's response and the channel's store or online lean; the trip (its generalized cost, by
    car via parking or on foot: see Getting about); memory of bad visits (no
    size, a queue walked out of); word of mouth (the buzz about the brand on
    the patch it lives on); the store's layout; the brand's return window;
@@ -1315,6 +1329,16 @@ in `tools/fixtures/spatial-contract.json`.
   to the season's sales
 - every report builds and serialises, and each funnel stage is no bigger
   than the one before it
+- marketing's channel spend adds to the charged total each day; the same
+  channel response curves and dated flights drive its pressure on each
+  area's households, their chance of shopping and each brand's appeal,
+  with a segment-specific response
+- the daily results CSV lists each channel's \`spend_<id>\` and
+  \`pressure_<id>\`; the exported version 12 world carries its channels,
+  segment responses and brand plans
+- version 11 reach is announced and converted to channel spend; older
+  world fixtures still upgrade and run, and broken marketing is refused
+  with its world-file path
 - a cashier added at 14:00 serves from 14:00 on, and not before
 - the same seed gives identical days at season pace and at watch pace, with
   frames drawn between ticks

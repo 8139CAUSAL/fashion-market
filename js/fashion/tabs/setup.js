@@ -15,6 +15,11 @@
 //                  and its price rules (range-editor.js)
 //     Offers       each brand's offers: named coupons on its calendar
 //                  (offer-editor.js)
+//     Marketing    each brand's spend on the market's channels: its base,
+//                  dollars a day, and its flights, with the model's
+//                  preview of its spend and pressure (marketing-editor.js).
+//                  The channels, and each segment's response to them,
+//                  are under Shoppers
 //   3 Run the simulation
 //     Season       its length, the seed, and its demand events: days whose
 //                  demand is lifted or suppressed (season-editor.js)
@@ -32,6 +37,7 @@ import { MapEditor } from "../map-editor.js";
 import { LayoutEditor, layoutCapacity } from "../layout-editor.js";
 import { RangeEditor } from "../range-editor.js";
 import { OfferEditor } from "../offer-editor.js";
+import { MarketingEditor, exactField, rangeText } from "../marketing-editor.js";
 import { StoreEditor } from "../store-editor.js";
 import { DemandEventEditor } from "../season-editor.js";
 import { clone, newId, newName, slug, download, pickFile, worldText, LIVE_STOCK } from "../world-store.js";
@@ -40,6 +46,7 @@ import { unreplenished, plural } from "../entry-text.js";
 const SECTIONS = [
   { value: "macro", label: "Macro world" }, { value: "micro", label: "Micro world" },
   { value: "shoppers", label: "Shoppers" }, { value: "brands", label: "Brands" }, { value: "range", label: "Range and calendar" }, { value: "offers", label: "Offers" },
+  { value: "marketing", label: "Marketing" },
   { value: "season", label: "Season" }, { value: "run", label: "Check and run" },
 ];
 // The three stages, and what each is for. `find` are the stage's existing
@@ -47,10 +54,10 @@ const SECTIONS = [
 const STAGES = [
   { id: "draw", label: "Draw your world", sections: ["macro", "micro"],
     about: "Draw the map your households live on and the floors your stores run. What you draw is a draft: the model previews it as you go, and nothing reaches the simulation until Setup." },
-  { id: "market", label: "Define your market", sections: ["shoppers", "brands", "range", "offers"],
+  { id: "market", label: "Define your market", sections: ["shoppers", "brands", "range", "offers", "marketing"],
     about: "Say who lives in the world you drew and who sells to them.",
     find: [["Population", "the households of each area", "population"], ["Segments", "how each kind of shopper behaves", "shoppers"], ["Brands", "prices, staff and stock", "brands"],
-      ["Promotions and markdowns", "each brand's calendar", "range"], ["Offers", "coupons", "offers"], ["Loyalty", "each brand's tiers", "loyalty"], ["Online and returns", "each brand's online store and return policy", "online"]] },
+      ["Promotions and markdowns", "each brand's calendar", "range"], ["Offers", "coupons", "offers"], ["Marketing", "each brand's spend by channel, and its flights", "marketing"], ["Loyalty", "each brand's tiers", "loyalty"], ["Online and returns", "each brand's online store and return policy", "online"]] },
   { id: "run", label: "Run the simulation", sections: ["season", "run"],
     about: "Set the season, let the model check the world, then Setup installs it and Go runs it: the shoppers live in the world you drew." },
 ];
@@ -110,6 +117,7 @@ export class SetupTab {
     this.layoutEditor.onShowStore = (id) => { this.#show("macro"); this.mapEditor.placeStore(id); };
     this.rangeEditor = new RangeEditor(this.panels.range, app, { goTo: (p) => this.#goTo(p) });
     this.offerEditor = new OfferEditor(this.panels.offers, app);
+    this.marketingEditor = new MarketingEditor(this.panels.marketing, app, { goTo: (p) => this.#goTo(p) });
     this.eventEditor = new DemandEventEditor(app);
     // Back and on, through the sections in order.
     this.stepNav = el("div", { class: "step-nav" });
@@ -146,6 +154,8 @@ export class SetupTab {
     const path = p.path ?? "";
     const idx = (name) => { const m = path.match(new RegExp(`^${name}\\[(\\d+)\\]`)); return m ? Number(m[1]) - 1 : -1; };
     if (/^brands\[\d+\]\.calendar\.offers/.test(path)) { this.offerEditor.goTo(path); this.#show("offers"); }
+    else if (/^brands\[\d+\]\.marketing/.test(path)) { this.marketingEditor.goTo(path); this.#show("marketing"); }
+    else if (path.startsWith("marketing_channels")) this.#show("shoppers");
     else if (/^brands\[\d+\]\.(range|calendar|pricing)/.test(path)) { this.rangeEditor.goTo(path); this.#show("range"); }
     else if (path.startsWith("brands")) { const i = idx("brands"); if (i >= 0) this.brand = this.world.draft.brands[i]?.id; this.#show("brands"); }
     else if (path.startsWith("families")) this.#show("brands");
@@ -219,6 +229,7 @@ export class SetupTab {
       case "range": this.rangeEditor.show(); break;
       case "shoppers": this.#renderShoppers(); break;
       case "offers": this.offerEditor.show(); break;
+      case "marketing": this.marketingEditor.show(); break;
       case "macro": this.mapEditor.show(); break;
       case "micro": this.storeEditor.show(); this.layoutEditor.show(); break;
       case "season": this.#renderSeason(); break;
@@ -263,7 +274,9 @@ export class SetupTab {
     world = JSON.parse(checked.text);
     this.brand = null; this.segment = null;
     this.world.replaceDraft(world);
-    this.app.banner(`Imported ${world.name}`, "It takes effect at the next Setup.");
+    const notes = checked.notes ?? [];
+    if (notes.length) this.app.banner(`Imported ${world.name}, converted to this version of the model`, "It takes effect at the next Setup. It kept one marketing number per brand; here is what each became:", false, { stay: true, lines: notes });
+    else this.app.banner(`Imported ${world.name}`, "It takes effect at the next Setup.");
   }
 
   // ---- Brands ----------------------------------------------------------------------------------
@@ -383,9 +396,11 @@ export class SetupTab {
       await this.app.set("lever", k, v, { brand: b.id });
     } }).root;
 
-    const price = card(`${b.name}: price and marketing`, { right: tag(true) });
-    price.body.append(el("div", { class: "settings-grid" }, lev("price"), lev("ad")),
-      el("p", { class: "note", text: "How much each segment likes this brand is set under Shoppers." }));
+    const price = card(`${b.name}: price`, { right: tag(true) });
+    price.body.append(el("div", { class: "settings-grid" }, lev("price")),
+      el("p", { class: "note", text: "How much each segment likes this brand is set under Shoppers. What the brand spends on marketing, channel by channel, is set in the Marketing section." }),
+      el("div", { class: "row" }, el("button", { type: "button", class: "btn small", text: "Marketing: spend by channel", dataset: { marketing: b.id },
+        title: `Open the Marketing section on ${b.name}`, onclick: () => { this.marketingEditor.openBrand(b.id); this.#show("marketing"); } })));
     const staff = card("Staff, in every store of the brand", { right: tag(true) });
     staff.body.append(el("div", { class: "settings-grid" }, lev("cashiers"), lev("assistants"), lev("skill"), lev("scan_s")),
       el("p", { class: "note", text: "Sets every one of the brand's stores; one store can then be changed on its own (Macro world, Stores)." }));
@@ -540,9 +555,9 @@ export class SetupTab {
       resp.body.append(el("div", { class: "settings-grid two-col" }, ...Object.keys(F.response).map((f) => settingLever(F.response[f], {
         value: seg.offer_response[f], onChange: (v) => this.world.edit(() => { seg.offer_response[f] = v; }) }).root)),
         el("p", { class: "note", text: "The lift in their daily chance of shopping, and the pull toward the brands the coupon is good at, beside the discount itself. Their tier's response to offers multiplies both, and both fade as a brand sends them more." }));
-      right.append(cols.root, taste.root, fit.root, resp.root);
+      right.append(cols.root, taste.root, fit.root, resp.root, this.#marketingResponseCard(seg));
     }
-    this.panels.shoppers.replaceChildren(this.#categoriesCard(), el("div", { class: "grid setup-two" }, el("div", { class: "grid" }, left.root, market.root), right));
+    this.panels.shoppers.replaceChildren(this.#categoriesCard(), this.#channelsCard(), el("div", { class: "grid setup-two" }, el("div", { class: "grid" }, left.root, market.root), right));
   }
 
   // The world's categories: what's sold, market-wide. Each brand's range
@@ -571,6 +586,82 @@ export class SetupTab {
     const add = el("button", { type: "button", class: "btn small", text: "Add category", disabled: d.categories.length >= schema.limits.categories || null, onclick: () => this.#addCategory() });
     c.body.append(el("div", { class: "table-scroll" }, table), el("div", { class: "row" }, add),
       el("p", { class: "note", text: "The typical price is what shoppers weigh a product's price against. A layout paints a category's racks with its key; changing the key repaints them. A category a brand sells needs racks in every layout its stores use." }));
+    return c.root;
+  }
+
+  // The market's marketing channels: what each brand can spend on, and how
+  // spend on it reaches the households. Each brand's spend on each, and its
+  // flights, are in the Marketing section; each segment's response to each
+  // is beside the segment.
+  #channelsCard() {
+    const d = this.world.draft; const schema = this.world.schema; const F = schema.fields.channel;
+    const chans = d.marketing_channels;
+    const c = card("Marketing channels", { sub: `${chans.length} of at most ${schema.limits.channels} · what every brand can spend on, and how it reaches shoppers`, right: tag(false) });
+    // Shares are typed as percentages; the rest as they're kept.
+    const cols = [["half_sat", "Half the full effect at ($ a day)", 1], ["slope", "Steepness", 1], ["decay", "Carry-over (% kept a day)", 100],
+      ["shop", "Lift in shopping at full pressure (%)", 100], ["appeal", "Pull toward the brand at full pressure", 1], ["online_lean", "Online lean (−1 stores · 1 online)", 1]];
+    const rows = chans.map((ch, i) => el("tr", {},
+      el("td", {}, colourField({ label: `Colour of ${ch.name}`, value: ch.colour, onChange: (v) => this.world.edit(() => { ch.colour = v; }) }).root),
+      el("td", {}, textField({ label: "Channel name", hideLabel: true, value: ch.name, maxLength: 30, onChange: (v) => { this.world.edit(() => { ch.name = v; }); } }).root),
+      ...cols.map(([k, head, scale]) => el("td", { class: "num" }, exactField({ label: `${head}, ${ch.name}`, hideLabel: true, value: ch[k], scale, step: scale === 100 ? F[k].step * 100 : F[k].step,
+        hint: `${F[k].label}: ${rangeText(F[k], scale, scale === 100 ? "%" : "")}`, onChange: (v) => this.world.edit(() => { ch[k] = v; }) }).root)),
+      el("td", { class: "sub", text: this.#spenders(ch.id).map((b) => b.name).join(", ") || "no one" }),
+      el("td", {}, el("button", { type: "button", class: "icon-btn", "aria-label": `Remove ${ch.name}`, text: "×", onclick: () => this.#removeChannel(ch) }))));
+    const table = el("table", { class: "data categories channels" }, el("thead", {}, el("tr", {}, el("th"), el("th", { text: "Channel" }),
+      ...cols.map(([k, head]) => el("th", { class: "num", text: head, title: F[k].label })), el("th", { text: "Spent on by" }), el("th"))), el("tbody", {}, ...rows));
+    const add = el("button", { type: "button", class: "btn small", text: "Add channel", disabled: chans.length >= schema.limits.channels || null, onclick: () => this.#addChannel() });
+    c.body.append(chans.length ? el("div", { class: "table-scroll" }, table) : el("p", { class: "empty", text: "No channels: no brand spends on marketing, and marketing reaches no one." }),
+      el("div", { class: "row" }, add),
+      el("p", { class: "note", text: "A brand's spend on a channel reaches households as pressure, from 0 towards 100% of the channel's full effect. Half the full effect at: the dollars a day that put half of it on households. Steepness: how sharply the effect rises around that spend (1 is a steady curve; higher is more of a switch). Carry-over: the share of yesterday's pressure still felt today, so a flight's effect builds up and fades away. At full pressure, the channel lifts a household's daily chance of going shopping by its lift in shopping, and adds its pull to the brand's appeal. The online lean splits that pull: −1 is the brand's stores only, 1 its online store only, 0 both in full. Each segment's response to each channel multiplies all of it (beside the segment, below). Typed numbers are kept as typed: the model's check (Check and run) says when one is out of range." }));
+    return c.root;
+  }
+
+  // The brands that spend on a channel: a base above $0, or a flight on it.
+  #spenders(id) {
+    return this.world.draft.brands.filter((b) => b.marketing.daily_base[id] > 0 || b.marketing.flights.some((f) => f.channel === id));
+  }
+
+  #addChannel() {
+    const d = this.world.draft;
+    const name = newName(d.marketing_channels, "New channel");
+    const last = d.marketing_channels.at(-1);
+    this.world.edit((w) => {
+      const id = newId(w.marketing_channels, name);
+      w.marketing_channels.push({ id, name, colour: shiftHue(last?.colour ?? "#4a3aa7", 53), half_sat: 100, slope: 1, decay: 0.5, shop: 0, appeal: 0.3, online_lean: 0 });
+      for (const b of w.brands) b.marketing.daily_base[id] = 0;
+      for (const s of w.segments) s.marketing_response[id] = 1;
+    });
+    this.#renderShoppers();
+  }
+
+  // A channel some brand spends on can't go: its spend would have nowhere
+  // to be. Otherwise it goes from every brand's plan and every segment.
+  #removeChannel(ch) {
+    const by = this.#spenders(ch.id);
+    if (by.length) {
+      this.app.banner(`${ch.name} can't be removed`, `${by.map((b) => b.name).join(", ")} spend${by.length === 1 ? "s" : ""} on it: a base above $0, or a flight. Set ${by.length === 1 ? "its base" : "their bases"} to $0 and remove ${by.length === 1 ? "its flights" : "their flights"} on it first (Marketing).`, false, { stay: true });
+      return;
+    }
+    this.world.edit((w) => {
+      w.marketing_channels = w.marketing_channels.filter((x) => x.id !== ch.id);
+      for (const b of w.brands) delete b.marketing.daily_base[ch.id];
+      for (const s of w.segments) delete s.marketing_response[ch.id];
+    });
+    this.#renderShoppers();
+  }
+
+  // How a segment responds to each channel: what it feels of the channel's
+  // pressure, its lift in shopping and its pull, multiplied.
+  #marketingResponseCard(seg) {
+    const d = this.world.draft; const R = this.world.schema.fields.marketing_response;
+    const c = card("How they respond to marketing", { sub: "each channel's pressure, as they feel it · 1: as the channel sets it", right: tag(false) });
+    if (!d.marketing_channels.length) { c.body.append(el("p", { class: "empty", text: "The market has no marketing channels (Marketing channels, above)." })); return c.root; }
+    c.body.append(el("div", { class: "settings-grid two-col" }, ...d.marketing_channels.map((ch) => {
+      const v = seg.marketing_response[ch.id];
+      const lev = settingLever(R, { label: `Response to ${ch.name}`, value: v, onChange: (x) => this.world.edit(() => { seg.marketing_response[ch.id] = x; }) }).root;
+      return Number.isFinite(v) ? lev : el("div", {}, lev, el("div", { class: "bad", text: `No response to ${ch.name} is set: Setup waits until one is (the slider sets it).` }));
+    })),
+    el("p", { class: "note", text: "Multiplies the channel's lift in their chance of shopping and its pull toward the brand: 0 ignores the channel, 2 feels it twice as much." }));
     return c.root;
   }
 
