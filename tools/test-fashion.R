@@ -1271,18 +1271,18 @@ ours_i <- match("ours", brand_ids)
 social_i <- match("paid_social", channel_ids)
 S_marketing <- marketing_schedule(Wm$marketing_channels, lapply(Wm$brands, function(b) b$marketing), w, Wm$season_days)
 ours_channel_totals <- rowSums(S_marketing$spend[ours_i, , ])
-expected_ours_channel_totals <- c(6860, 6720, 4550)
-expected_other_totals <- c(16380, 12285, 20475, 24570)
+expected_ours_channel_totals <- c(6860, 6720, 5700)
+expected_other_totals <- c(19785, 15637.5, 23912.5, 29160)   # each base times the days its multiplying flights leave it, worked out by hand
 ours_spend_days <- cbind(day14 = S_marketing$spend[ours_i, , 14], day15 = S_marketing$spend[ours_i, , 15],
                          day28 = S_marketing$spend[ours_i, , 28], day29 = S_marketing$spend[ours_i, , 29])
 check(abs(sum(w) - 1) < 1e-12 && all(abs(ours_channel_totals - expected_ours_channel_totals) < 1e-8) &&
-      abs(sum(S_marketing$marketing[ours_i, ]) - 18130) < 1e-8 &&
-      all(abs(ours_spend_days[, "day14"] - c(70, 60, 50)) < 1e-8) &&
-      all(abs(ours_spend_days[, "day15"] - c(70, 150, 50)) < 1e-8) &&
+      abs(sum(S_marketing$marketing[ours_i, ]) - 19280) < 1e-8 &&
+      all(abs(ours_spend_days[, "day14"] - c(70, 60, 100)) < 1e-8) &&
+      all(abs(ours_spend_days[, "day15"] - c(70, 150, 100)) < 1e-8) &&
       all(abs(ours_spend_days[, "day28"] - c(70, 150, 50)) < 1e-8) &&
       all(abs(ours_spend_days[, "day29"] - c(70, 60, 50)) < 1e-8) &&
       max(abs(rowSums(S_marketing$marketing)[-ours_i] - expected_other_totals)) < 1e-8,
-      sprintf("default channel schedule: Ours $%s, $%s and $%s (in all $%s); days 14–15, 28–29 match the flights; every other brand matches its converted flat cost; home shares sum to 1",
+      sprintf("default channel schedule: Ours $%s, $%s and $%s (in all $%s); days 14–15, 28–29 match the flights; every other brand matches its base and flights; home shares sum to 1",
               format(ours_channel_totals[1], nsmall = 2), format(ours_channel_totals[2], nsmall = 2),
               format(ours_channel_totals[3], nsmall = 2), format(sum(ours_channel_totals), nsmall = 2)))
 cat("    home shares:", paste(sprintf("%s %.4f", ifelse(nzchar(names(w)), names(w), "outside"), w), collapse = " · "), "\n")
