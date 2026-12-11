@@ -183,7 +183,8 @@ export class WorldStore extends EventTarget {
   // the draft any more, and is never dropped unsaid: what's returned says
   // why, and holds its text so the page can offer it as a file. A draft the
   // model finds a problem with as a whole (path "": not a world at all,
-  // such as a JSON list) counts as one that can't be read.
+  // such as a JSON list) counts as one that can't be read. A converted draft
+  // is saved at once, so its conversion is announced on this visit only.
   // Returns null (nothing to do), { notes }, or { error, text }.
   async upgradeSaved(read, version) {
     if (this.draft || !this.savedDraft) return null;
@@ -206,6 +207,7 @@ export class WorldStore extends EventTarget {
       return { error: `The model couldn't read it${why ? `:\n${why}` : "."}`, text };
     }
     this.savedDraft = out.text;
+    write(KEYS.draft, out.text);
     return { notes: out.notes ?? [] };
   }
 
