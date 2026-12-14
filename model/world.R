@@ -578,8 +578,12 @@ world_check <- function(W) {
   if (!is.list(W) || is.null(names(W))) { pb$add("", "a world file is a JSON object"); return(pb$get()) }
   if (!identical(W$kind, WORLD_KIND)) pb$add("kind", sprintf("must be \"%s\"", WORLD_KIND))
   if (!identical(as.integer(W$version), WORLD_VERSION)) pb$add("version", sprintf("must be %d", WORLD_VERSION))
-  pb$keys(W, "", c("kind", "version", "name", "seed", "season_days", "demand_events", "categories", "marketing_channels", "macro", "layouts",
-                   "stores", "families", "brands", "segments", "market"))
+  required <- c("kind", "version", "name", "seed", "season_days", "demand_events", "categories", "marketing_channels", "macro", "layouts",
+                "stores", "families", "brands", "segments", "market")
+  pb$keys(W, "", c(required, "ad_mode"), required)
+  if ("ad_mode" %in% names(W) && !(is.character(W$ad_mode) && length(W$ad_mode)==1L &&
+                                  W$ad_mode %in% c("pressure","discrete")))
+    pb$add("ad_mode", 'must be "pressure" or "discrete"')
   pb$str(W$name, "name")
   pb$int(W$seed, "seed", 1, .Machine$integer.max)
   days <- if (isTRUE(pb$int(W$season_days, "season_days", FIELDS$season$days$min, FIELDS$season$days$max))) W$season_days else MAX_SEASON_DAYS

@@ -160,7 +160,11 @@ settle_sale <- function(v, kind, in_hand, tried = NULL) {
   dv <- v[row]
   big <- (k %% MAX_ITEMS) * dim(d$full_for)[1L] + dv                 # ... and in the day's
   if (!is.null(tried)) kind <- ifelse_int(tried[row] & TRY_ON[sku_category(held[at], d$brand[dv])], KIND_TRIED, KIND_UNTRIED)
-  ledger_add(d$hh[dv], d$brand[dv], d$store[dv], held[at], d$full_for[big], d$md_for[big], d$off_for[big], d$paid_for[big],
+  lines <- ledger_add(d$hh[dv], d$brand[dv], d$store[dv], held[at], d$full_for[big], d$md_for[big], d$off_for[big], d$paid_for[big],
              ifelse_int(d$coupon[dv] > 0, d$coupon_from[dv], 0L), kind, rep_len(in_hand, n)[row])
+  if (!is.null(ledger$sale_visit)) {
+    ledger$sale_visit[lines] <<- dv
+    ledger$sale_tier[lines] <<- d$tier[dv]
+  }
   list(md = md, promo = promo)
 }

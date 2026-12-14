@@ -195,6 +195,12 @@ book_returns <- function(lines, store) {
   today$ret_lost_cost <<- today$ret_lost_cost + bin_sum(outlet[!back], cost[!back], N_OUTLETS)
   today$ret_lost_units <<- today$ret_lost_units + tabulate(outlet[!back], N_OUTLETS)
   today$taken_back <<- today$taken_back + tabulate(to, N_STORES)
+  # Preserve the posting boundaries for exact replay of floating-point additions.
+  if (!is.null(ledger$sale_visit)) {
+    batch <- (today$refund_batch_n %||% 0L) + 1L
+    today$refund_batch_n <<- batch
+    today$refund_batch <<- c(today[["refund_batch"]], rep.int(batch, length(lines)))
+  }
   today$returned <<- c(today$returned, lines)
 }
 

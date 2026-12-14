@@ -46,7 +46,7 @@ selected <- list(household = NA_integer_, visit = NA_integer_, visit_day = NA_in
 homes_version <- 0L
 world_version <- 0L
 
-setup <- function(seed = P$seed) {
+setup <- function(seed = P$seed, record_sales = FALSE) {
   P$seed <<- seed
   set.seed(seed)
   if (is.null(fl)) { fl <<- build_floors(); world_version <<- world_version + 1L }
@@ -71,11 +71,11 @@ setup <- function(seed = P$seed) {
   # Word of mouth starts afresh: its world, and the patch each household
   # lives on (pxcor and pycor, and NetLogoR's number for it).
   wom <- wom_world()
-  wom_at <- wom_patch(wom, hh_cache$x, hh_cache$y)
+  wom_at <- if (n) wom_patch(wom, hh_cache$x, hh_cache$y)
   mk <<- list(hh = hh_cache, km = km_cache$km, tcost = km_cache$cost, mode = km_cache$mode, fac = km_cache$fac,
               park_fail = matrix(0, n, max(1L, N_FAC)), near_km = near, near_store = near_store,
               grudge = matrix(0, n, N_BRANDS), last_brand = integer(n), budget_left = hh_cache$budget, customer = matrix(FALSE, n, N_BRANDS),
-              wom = wom, wom_at = wom_at, wom_cell = cellFromPxcorPycor(wom, wom_at[, "pxcor"], wom_at[, "pycor"]),
+              wom = wom, wom_at = wom_at, wom_cell = if (n) cellFromPxcorPycor(wom, wom_at[, "pxcor"], wom_at[, "pycor"]) else integer(),
               tier = hh_cache$tier0, tier0 = hh_cache$tier0, spend = matrix(0, n, N_BRANDS), spend_max = matrix(0, n, N_BRANDS), spend_day = 0L)
   prev <<- NULL
   season_log <<- list(n = 0L, m = matrix(0L, 3500L * SEASON_DAYS, 5), sales = numeric(3500L * SEASON_DAYS))
@@ -84,6 +84,10 @@ setup <- function(seed = P$seed) {
   init_catalogue()
   init_tally()
   init_ledger()
+  if (record_sales) {
+    ledger$sale_visit <<- integer()
+    ledger$sale_tier <<- integer()
+  }
   new_today()
   init_stock()
   init_calendar()

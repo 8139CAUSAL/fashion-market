@@ -9,7 +9,7 @@ see what each is worth in net sales, margin and share.
 **[Open the app](https://8139causal.github.io/fashion-market/)** · no
 install, no account, no server · [What it answers](#what-it-answers) ·
 [Quick start](#quick-start) · [How it works](#how-it-works) ·
-[Run it locally](#run-it-locally)
+[Run it locally](#run-it-locally) · [Headless CLI and data exports](docs/fm.md)
 
 ![The Market tab in week 8: 24,000 households, each coloured by the brand it last bought from, and shoppers driving to the stores](screenshots/market.png)
 
@@ -1208,6 +1208,10 @@ Pages serve every file as it is.
 Rscript tools/test-fashion.R          # 14 season days and 3 watched days
 Rscript tools/test-fashion.R 91 5     # a whole season
 ```
+
+For the [native CLI](docs/fm.md), run `Rscript tools/test-fm.R`. Add
+`--full` to reconcile the default 91-day season as well. The CLI uses
+`digest` for SHA-256 and `data.table` to stream optional detail files.
 
 The test runs the model headless in local R and checks its accounting (every
 visit ends in one outcome, every unit is accounted for every day, sales equal

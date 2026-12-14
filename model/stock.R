@@ -47,7 +47,7 @@ week_weight <- function(w) min(7, SEASON_DAYS - 7 * (w - 1)) / 7
 
 # Each brand's size curve: the market's size mix, which is what a flat
 # allocation sends every store.
-market_size_curve <- function() tabulate(mk$hh$size, N_SIZES) / mk$hh$n
+market_size_curve <- function() tabulate(mk$hh$size, N_SIZES) / max(1L, mk$hh$n)
 
 init_catalogue <- function() {
   cat_price <<- LEVERS$price$value * LIST_PRICE          # brand x product, full price today

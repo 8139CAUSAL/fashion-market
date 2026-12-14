@@ -33,7 +33,7 @@
 # and a pull toward the brand, split between the brand's stores and its
 # online store by the channel's online lean.
 #
-# All of it follows from the world file alone: no random numbers, and
+# The default pressure model follows from the world file alone: no random numbers, and
 # nothing fed back from sales. The three functions that work it out take
 # what they need and keep nothing. Arrays keep every axis, even one of
 # length 1 or 0 (a market with no channels).
@@ -68,8 +68,67 @@ marketing_install <- function(W) {
 
 # The morning's tables for day `t` (marketing_tables()).
 marketing_today <- function(t = day) {
+  if (identical(WORLD$ad_mode, "discrete")) return(contact_effects(t))
   ap <- MARKETING$area_pressure
   marketing_tables(array(ap[, , , t], dim(ap)[1:3]), CHANNELS, MARKETING_RESPONSE)
+}
+
+# Optional household delivery. Each day/brand/channel uses its own stream,
+# with a stable order over household IDs. An area with no spend receives
+# no new contacts even while its previous advertising is remembered.
+contact_seed <- function(t, b, k) {
+  key <- paste(t, BRANDS$id[b], CHANNEL_IDS[k], sep = ":")
+  z <- as.double(P$seed)
+  for (v in utf8ToInt(key)) z <- (z * 65599 + v) %% 2147483647
+  as.integer(z)
+}
+
+marketing_contacts <- function(t = day) {
+  hh <- mk$hh
+  contacts <- vector("list", N_BRANDS * N_CHANNELS)
+  for (k in seq_len(N_CHANNELS)) {
+    ch <- CHANNELS[[k]]
+    response <- MARKETING_RESPONSE[hh$segment, k]
+    for (b in seq_len(N_BRANDS)) {
+      intensity <- MARKETING$intensity[b, k, hh$bin, t] * response
+      strength <- intensity ^ ch$slope
+      probability <- strength / (strength + ch$half_sat ^ ch$slope)
+      j <- (k - 1L) * N_BRANDS + b
+      contacts[[j]] <- with_seed(contact_seed(t, b, k), which(runif(hh$n) < probability))
+    }
+  }
+  contacts
+}
+
+# A new season starts with empty memory. Affinity is already reflected in
+# delivery. The decision inputs and the optional log share the very same hits.
+contact_effects <- function(t) {
+  hits <- marketing_contacts(t)
+  today$ad_hits <<- hits
+  n <- mk$hh$n
+  memory <- vector("list", length(hits))
+  lift <- numeric(n)
+  store <- online <- matrix(0, n, N_BRANDS)
+  for (k in seq_len(N_CHANNELS)) {
+    ch <- CHANNELS[[k]]
+    for (b in seq_len(N_BRANDS)) {
+      j <- (k - 1L) * N_BRANDS + b
+      x <- if (t == 1L) numeric(n) else ch$decay * mk$marketing$memory[[j]]
+      h <- hits[[j]]
+      x[h] <- x[h] + (1 - ch$decay)
+      memory[[j]] <- x
+      lift <- lift + ch$shop * x
+      pull <- ch$appeal * x
+      store[, b] <- store[, b] + pull * min(1, 1 - ch$online_lean)
+      online[, b] <- online[, b] + pull * min(1, 1 + ch$online_lean)
+    }
+  }
+  list(memory = memory, lift = lift, store = store, online = online)
+}
+
+marketing_pull <- function(table, h, b) {
+  if (!is.null(mk$marketing$memory)) return(mk$marketing[[table]][cbind(h, b)])
+  mk$marketing[[table]][cbind(mk$hh$bin[h], mk$hh$segment[h], b)]
 }
 
 # Each area bin's share of the homes: the world's areas, then outside

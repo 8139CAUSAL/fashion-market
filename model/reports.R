@@ -84,7 +84,7 @@ report_setup <- function() {
 
 # Every setting's range, label and format, for the page (sent once).
 world_schema <- function() {
-  list(fields = FIELDS, levers = LEVERS[names(LEVERS)], sizes = SIZES,
+  list(fields = FIELDS, levers = LEVERS[names(LEVERS)], sizes = SIZES, ad_modes = c("pressure", "discrete"),
        allocations = ALLOCATIONS, map_chars = as.list(MAP_CHARS),
        replenish_rules = REPLENISH_RULES, markdown_which = MARKDOWN_WHICH, markdown_modes = MARKDOWN_MODES, weekdays = DAYS,
        floor_codes = as.list(FLOOR_CODES), floor_key = FLOOR_KEY, rack_code = RACK_CODE, category_keys = CATEGORY_KEYS,
@@ -178,7 +178,7 @@ appeal_parts <- function(h) {
   buzz <- buzz_of(h)[1, ]
   # The pull of the marketing it has seen toward each brand's stores, and
   # its online stores, at its area bin and segment (marketing.R).
-  seen <- function(table, b) mk$marketing[[table]][cbind(hh$bin[h], seg, b)]
+  seen <- function(table, b) marketing_pull(table, h, b)
   parts_of <- function(b, price, trip, place, pull, marketing) {
     tier <- mk$tier[h, b]; bt <- cbind(b, tier)
     cbind(

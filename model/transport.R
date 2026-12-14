@@ -478,6 +478,8 @@ fac_time <- function(T, tile, k) {
 # km (for the segment's radius), households x stores.
 travel_costs <- function(tile, seg, car, T = city, fail = NULL, facs = FAC, w = P, kap = SEGMENTS$km[seg]) {
   n <- length(tile); S <- length(T$entrance); F <- length(T$approach)
+  if (!n) return(list(cost = matrix(0, 0, S), km = matrix(0, 0, S),
+                      mode = matrix(0L, 0, S), fac = matrix(0L, 0, S)))
   maxw <- w$max_walk_km * 1000
   wt <- matrix(T$wf$time[tile, , drop = FALSE], n); wm <- matrix(T$wf$length[tile, , drop = FALSE], n)
   cost <- kap * w$walk_w * wt / 60

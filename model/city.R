@@ -287,6 +287,10 @@ draw_homes <- function(land, density, area, ny, patch, n, seg_mix, size_mix) {
 # here are read from the turtles and their patches with of(): copies, for
 # speed (main.R), not a second source of truth.
 build_households <- function() {
+  # NetLogoR needs at least one coordinate to construct a turtle bounding box.
+  if (!MACRO$households) return(list(n = 0L, agents = NULL, x = numeric(), y = numeric(),
+    tile = integer(), area = integer(), bin = integer(), segment = integer(), size = integer(),
+    budget = numeric(), taste = matrix(0, 0, N_BRANDS), tier0 = matrix(1L, 0, N_BRANDS), car = logical()))
   with_seed(CITY_SEED + 1, {
     n <- MACRO$households
     p <- MACRO$patch_m; ny <- MACRO$ny
