@@ -6,7 +6,8 @@
 
 import { fmt } from "./ui.js";
 
-export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+import { WEEKDAYS } from "./calendar-slots.js";
+export { WEEKDAYS, weekdayOf, entryDays } from "./calendar-slots.js";
 const DAY_NAMES = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" };
 
 export const possessive = (name) => (name.endsWith("s") ? `${name}'` : `${name}'s`);
@@ -16,16 +17,6 @@ const trim = (s) => s.replace(/\.?0+$/, "");
 const weeks = (v) => `${trim(fmt.num2(v))} week${v === 1 ? "" : "s"}`;
 const points = (v) => plural(Math.round(100 * v), "point");
 const leadTime = (n) => `${fmt.int(n)}-day lead time`;
-
-// The day of the season's weekday (day 1 is a Monday).
-export const weekdayOf = (day) => WEEKDAYS[(day - 1) % 7];
-
-// The days an entry acts on.
-export function entryDays(e) {
-  const out = [];
-  for (let day = e.from; day <= e.to; day++) if (!e.weekdays.length || e.weekdays.includes(weekdayOf(day))) out.push(day);
-  return out;
-}
 
 export function whenText(e) {
   if (e.from === e.to) return `Once, day ${e.from}`;

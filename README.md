@@ -318,6 +318,14 @@ After \`marketing\`, the CSV records each channel's charged spend as
 definitions, segment responses and each brand's plan are in the exported
 world JSON.
 
+**Exports** in the header opens the Scorecard's CSV downloads. The calendar
+is available at Setup. After a day closes, you can download brand results,
+store totals and customer transactions. At season end, `exposures.csv`
+includes offer sends and their conversion outcomes. For individual paid
+contacts, choose **Setup → Marketing → Household ads** before starting the
+season. This changes how ads affect shopping. Download your results before
+another Setup or reload. See the [export definitions](docs/fm.md#read-the-exports).
+
 ### Funnel
 
 In market → visited → picked items → past the fitting rooms → kept → paid,
@@ -417,7 +425,9 @@ The seven sections that set the world and the market:
   cost, the day it lands), typed in or pasted from a spreadsheet. The
   calendar is a Gantt chart of promotions, replenishment, markdowns and
   landing days, each entry edited in a panel that says in one line what it
-  does. Problems show in red as you edit.
+  does. New entries use free days. Select at least one product or category
+  before applying a narrower scope. Click a calendar error to open the
+  entry and review any suggested date change.
 - **Shoppers.** The categories; the segments (how they shop, how far they'll
   travel, their taste for each category, for each brand and for shopping
   online, how often they return what they buy, their response to each
@@ -1493,6 +1503,7 @@ page (js/fashion/)                              worker (workers/sim.worker.js)
 | `index.html`, `css/fashion.css`, `js/fashion/` | the page |
 | `coi-serviceworker.js` | cross-origin isolation on hosts that can't send the headers, and a cache for the large downloads |
 | `workers/sim.worker.js` | the webR session and the run loop |
+| `model/exports.R`, `workers/exports.R` | shared daily export calculations and the browser's recording and download functions |
 | `model/` | the model, in R (`index.json` gives the order; `events.R` is what's said about a visit, `calendar.R` the calendar and its markdowns, `stock.R` replenishment, `online.R` the online stores, `returns.R` the ledger and returns, `forecast.R` the Strategy tab's forecast, `transport.R` the road and pedestrian networks, parking and venues, `outings.R` the journeys: outings, parking occupancy and the stores visited one after another) |
 | `worlds/default.world.json` | the world the app opens with |
 | `worlds/geographies/` | the maps a world can start from (`tools/build-geographies.mjs` draws them; `js/fashion/geography.js` uses them) |

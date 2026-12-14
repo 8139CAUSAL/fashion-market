@@ -213,6 +213,7 @@ export class SetupTab {
   }
 
   #changed(detail) {
+    if (detail && !this.problemsBox.hidden) this.showProblems([]);
     const n = this.world.pending;
     this.pendingBox.replaceChildren(n ? el("span", { class: "badge warn", text: `${n} change${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for Setup` }) : el("span", { class: "badge", text: "Nothing waits for Setup" }));
     if (detail?.replaced) { this.mapEditor.reload(); this.layoutEditor.reload(); this.#render(); }
@@ -661,7 +662,9 @@ export class SetupTab {
       const lev = settingLever(R, { label: `Response to ${ch.name}`, value: v, onChange: (x) => this.world.edit(() => { seg.marketing_response[ch.id] = x; }) }).root;
       return Number.isFinite(v) ? lev : el("div", {}, lev, el("div", { class: "bad", text: `No response to ${ch.name} is set: Setup waits until one is (the slider sets it).` }));
     })),
-    el("p", { class: "note", text: "Multiplies the channel's lift in their chance of shopping and its pull toward the brand: 0 ignores the channel, 2 feels it twice as much." }));
+    el("p", { class: "note", text: d.ad_mode === "discrete"
+      ? "Response scales the ad intensity used to draw household contacts. Zero means no new contacts from this channel."
+      : "Response scales the channel’s effect on shopping and brand choice. Zero ignores the channel, and two doubles its effect." }));
     return c.root;
   }
 
@@ -806,6 +809,7 @@ export class SetupTab {
       ["Stores", `${d.stores.length - unplaced} of ${d.stores.length} on the map`, `${d.layouts.length} layout${d.layouts.length === 1 ? "" : "s"}`],
       ["Brands", fmt.int(d.brands.length), `${d.segments.length} segments`],
       ["Season", `${fmt.int(d.season_days)} days`, `seed ${d.seed}`],
+      ["Paid ads", d.ad_mode === "discrete" ? "Household ads" : "Shared pressure", d.ad_mode === "discrete" ? "Paid and offer touches" : "Offer touches only"],
     ].map(([k, v, sub]) => el("div", { class: "stat" }, el("div", { class: "stat-label", text: k }), el("div", { class: "stat-value small", text: v }), el("div", { class: "stat-sub", text: sub }))));
     const warns = chk.state === "ok" && chk.warnings?.length ? el("div", { class: "problems warn" },
       el("b", { text: `Getting there: ${chk.warnings.length} warning${chk.warnings.length === 1 ? "" : "s"}. The world runs, but these trips can't happen (no parking is made up for them). Click one to see it on the map.` }),
@@ -833,7 +837,9 @@ export class SetupTab {
       el("div", { class: "row wrap" },
         el("button", { type: "button", class: "btn small", text: "The market: shoppers on your map", onclick: () => this.app.selectTab("market") }),
         el("button", { type: "button", class: "btn small", text: "A store: shoppers on your floor plan", onclick: () => this.app.selectTab("store") }),
-        el("button", { type: "button", class: "btn small", text: "The scorecard", onclick: () => this.app.selectTab("scorecard") })),
+        el("button", { type: "button", class: "btn small", text: "The scorecard", onclick: () => this.app.selectTab("scorecard") }),
+        el("button", { type: "button", class: "btn small", text: "CSV exports", onclick: () => { this.app.selectTab("scorecard"); this.app.tabs.scorecard.showExports(); } })),
+      el("p", { class: "note", text: "Exports record completed days. Choose Household ads in Marketing before Setup to include paid contacts. Download the files before starting another season." }),
       this.runFacts);
     this.#seasonFacts();
     fill(this.panels.run, el("div", { class: "grid setup-two run-grid" }, check.root, run.root));

@@ -20,6 +20,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { entryDays, freeSlot, newSlot, reservedDays } from "../js/fashion/calendar-slots.js";
 import { tileAt, tileCentre, patchOf, setPlace, unplace, placed, worldText, clone } from "../js/fashion/world-store.js";
 import { loadGeographies, applyGeography, geographyProblems, geographyOfWorld, siteTile, geographyNeeds, BLANK, MAX_AREAS } from "../js/fashion/geography.js";
 
@@ -29,6 +30,39 @@ const contract = json("tools/fixtures/spatial-contract.json");
 const defaultWorld = () => json("worlds/default.world.json");
 const getFile = async (url) => JSON.parse(readFileSync(url, "utf8"));
 const geographies = await loadGeographies(file("worlds/"), getFile);
+
+test("new calendar entries avoid scheduled days, including recurring actions and short gaps", () => {
+  const { calendar } = defaultWorld().brands[0];
+  const { markdowns, replenishment } = calendar;
+  assert.deepEqual(newSlot("markdown", markdowns, 91), { from: 71, to: 71 });
+  assert.deepEqual(newSlot("replenishment", replenishment, 91), { from: 1, to: 91, weekdays: ["Thu"] });
+  assert.deepEqual(newSlot("promotion", [{ from: 1, to: 7 }], 91), { from: 8, to: 14 });
+  assert.deepEqual(newSlot("promotion", [{ from: 2, to: 4 }], 7), { from: 5, to: 7 });
+  for (const kind of ["markdown", "promotion", "replenishment"]) {
+    assert.equal(newSlot(kind, [{ from: 1, to: 7, weekdays: [] }], 7), null);
+  }
+  const recurring = [{ from: 1, to: 91, weekdays: ["Mon", "Tue"] }];
+  const next = newSlot("markdown", recurring, 91);
+  assert.ok(!entryDays(recurring[0]).includes(next.from));
+  const allWeekdays = [{ from: 1, to: 7, weekdays: [] }];
+  assert.deepEqual(newSlot("replenishment", allWeekdays, 14), { from: 8, to: 8 });
+});
+
+test("calendar repair respects product, category, tier, area and weekday overlap", () => {
+  const range = [{ id: "jeans", category: "denim" }, { id: "tee", category: "tops" }];
+  const one = { name: "One", on: "categories", items: ["denim"], from: 1, to: 8, weekdays: ["Mon"] };
+  const two = { name: "Two", on: "products", items: ["jeans"], from: 8, to: 15, weekdays: ["Mon"] };
+  const busy = reservedDays([one, two], range, two, 28);
+  assert.deepEqual([...busy.keys()], [1, 8]);
+  assert.deepEqual(freeSlot(two, busy, 28), { from: 15, to: 22 });
+  assert.equal(freeSlot(two, busy, 15), null);
+  assert.equal(reservedDays([one], range, { ...two, items: ["tee"] }, 28).size, 0);
+  const promo = { ...one, weekdays: [], tiers: ["high"], areas: ["west"] };
+  const test = (tiers, areas) => reservedDays([promo], range, { ...two, tiers, areas }, 28).size;
+  assert.equal(test(["low"], []), 0);
+  assert.equal(test(["high"], ["east"]), 0);
+  assert.equal(test(["high"], []), 8);
+});
 
 // Everything in a world but its map and where its stores stand.
 const rest = (w) => {

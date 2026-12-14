@@ -94,6 +94,9 @@ async function loadModel() {
     await webR.FS.writeFile(`/model/${name}`, encode(text));
     await webR.evalRVoid(`source(${rString(`/model/${name}`)}, local = globalenv())`, R_EVAL);
   }
+  const recorder = await fetchText(new URL("exports.R", import.meta.url).href);
+  await webR.FS.writeFile("/browser-exports.R", encode(recorder));
+  await webR.evalRVoid('source("/browser-exports.R", local = globalenv())', R_EVAL);
 }
 
 // The default world and the prefab layouts it (and "copy of a prefab")
@@ -161,7 +164,7 @@ async function boot() {
     }
     if (!saved || fellBack) await webR.evalRVoid(`load_default_world(${rString(WORLD_DIR)})`, R_EVAL);
     const s0 = performance.now();
-    await webR.evalRVoid("setup()", R_EVAL);
+    await webR.evalRVoid("browser_setup()", R_EVAL);
     timings.setup = Math.round(performance.now() - s0);
     timings.total = Math.round(performance.now() - t0);
     await sendGeometry();
@@ -295,7 +298,7 @@ async function runLoop() {
   let due = performance.now();      // when the next watch tick is due
   while (run.active) {
     try {
-      run.busy = webR.evalRBoolean("go()", R_EVAL);
+      run.busy = webR.evalRBoolean("browser_tick()", R_EVAL);
       const over = await run.busy;
       run.busy = null;
       const season = (await webR.evalRString("P$pace")) === "season";
@@ -364,6 +367,30 @@ async function between(work) {
   return work();
 }
 
+// Setup and downloads each span several webR calls. Keep the installed
+// season consistent across them, including when the user clicks twice.
+let seasonJob = null;
+async function withSeason(job, work) {
+  if (seasonJob) throw new Error(`Wait for ${seasonJob} to finish.`);
+  seasonJob = job;
+  if (job === "Setup") run.active = false;
+  try { return await between(work); }
+  finally { seasonJob = null; }
+}
+
+// Assemble immutable chunks outside the webR heap.
+async function detailCsv(kind) {
+  if (!["calendar", "stores", "transactions", "exposures"].includes(kind)) throw new Error("Unknown export");
+  const days = await webR.evalRNumber(`browser_export_days(${rString(kind)})`, R_EVAL);
+  const chunks = [];
+  for (let day = 1; day <= days; day++) {
+    await webR.evalRVoid(`browser_csv_day(${rString(kind)}, ${day}L)`, R_EVAL);
+    chunks.push(new Blob([await webR.FS.readFile("/world/day.csv")]));
+    post("EXPORT_PROGRESS", { kind, day, days });
+  }
+  return new Blob(chunks, { type: "text/csv;charset=utf-8" });
+}
+
 const handlers = {
   async RUN() {
     if (!run.active) {
@@ -382,7 +409,7 @@ const handlers = {
 
   async STEP() {
     return between(async () => {
-      await webR.evalRBoolean("go()", R_EVAL);
+      await webR.evalRBoolean("browser_tick()", R_EVAL);
       await sendAll(true);
       return { ok: true };
     });
@@ -392,15 +419,14 @@ const handlers = {
   // changes waiting for Setup). A world with problems isn't installed: the
   // season goes on, and the page is told why.
   async SETUP({ world } = {}) {
-    run.active = false;
-    return between(async () => {
+    return withSeason("Setup", async () => {
       let notes = [];
       if (world) {
         const problems = await installWorld(world);
         if (problems.length) return { ok: false, problems };
         notes = await upgradeNotes();
       }
-      await webR.evalRVoid("setup()", R_EVAL);
+      await webR.evalRVoid("browser_setup()", R_EVAL);
       if (world) await sendGeometry();
       homes_.version = -1;
       await sendAll(true);
@@ -491,8 +517,8 @@ const handlers = {
     return { ok: true };
   },
 
-  async EXPORT() {
-    return between(() => webR.evalRString("export_csv()", R_EVAL));
+  async EXPORT({ kind = "export" } = {}) {
+    return withSeason("the CSV download", () => kind === "export" ? webR.evalRString("export_csv()", R_EVAL) : detailCsv(kind));
   },
 
   async EVAL({ code }) {

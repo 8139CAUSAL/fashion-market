@@ -16,6 +16,7 @@
 
 import { el, fmt, card, select, segmented, textField, numberField, checkbox, settingLever } from "./ui.js";
 import { clone, newId, newName } from "./world-store.js";
+import { newSlot, reservedDays, freeSlot } from "./calendar-slots.js";
 import { drawCalendar } from "./calendar-chart.js";
 import { WEEKDAYS, weekdayOf, entryDays, onText, replenishmentText, markdownText, possessive, reachText } from "./entry-text.js";
 
@@ -35,6 +36,7 @@ export class RangeEditor {
   constructor(root, app, { goTo } = {}) {
     this.app = app; this.world = app.world; this.root = root; this.goToElsewhere = goTo;
     this.brand = null; this.selected = null; this.problems = []; this.checkTimer = 0; this.checkSeq = 0; this.pasting = false;
+    this.selections = new WeakMap();
   }
 
   get draft() { return this.world.draft; }
@@ -55,6 +57,7 @@ export class RangeEditor {
     if (m) this.brand = this.draft.brands[Number(m[1]) - 1]?.id ?? this.brand;
     const e = path.match(/calendar\.(promotions|markdowns|replenishment)\[(\d+)\]/);
     this.selected = e ? { kind: KIND_OF[e[1]], i: Number(e[2]) - 1 } : null;
+    if (e) this.#revealEntry();
   }
 
   #render() {
@@ -112,10 +115,43 @@ export class RangeEditor {
     return c.root;
   }
 
+  // Removing a product or moving the last product out of a category
+  // must not silently leave a targeted calendar entry empty.
+  #changeProduct(b, p, category) {
+    const removing = category === null;
+    if (!removing && category === p.category) return;
+    const other = b.range.filter((x) => x !== p);
+    const last = !other.some((x) => x.category === p.category);
+    const updates = [];
+    for (const [kind, name] of Object.entries(LISTS)) {
+      const list = b.calendar[name];
+      for (const [i, entry] of list.entries()) {
+        const id = removing && entry.on === "products" ? p.id
+          : last && entry.on === "categories" ? p.category : null;
+        if (!id || !entry.items.includes(id)) continue;
+        const items = entry.items.filter((item) => item !== id);
+        if (!items.length) {
+          this.app.banner(`“${entry.name}” needs a selection`,
+            `Change its selection or remove the ${kind} before changing “${p.name}”.`, true);
+          this.selected = { kind, i };
+          this.#render();
+          this.#revealEntry();
+          return;
+        }
+        updates.push({ entry, items });
+      }
+    }
+    this.#edit(() => {
+      if (removing) b.range = other;
+      else p.category = category;
+      for (const change of updates) change.entry.items = change.items;
+    });
+  }
+
   #productRow(b, p, catOptions, F) {
     const edit = (fn) => { this.world.edit(fn); this.#scheduleCheck(); this.#drawGantt(); };
     const name = textField({ label: "Product name", hideLabel: true, value: p.name, maxLength: 60, onChange: (v) => edit(() => { p.name = v; }) });
-    const cat = select({ label: `Category of ${p.name}`, hideLabel: true, value: p.category, options: catOptions, onChange: (v) => this.#edit(() => { p.category = v; }) });
+    const cat = select({ label: `Category of ${p.name}`, hideLabel: true, value: p.category, options: catOptions, onChange: (v) => this.#changeProduct(b, p, v) });
     const num = (k, step) => numberField({ label: `${F[k].label}, ${p.name}`, hideLabel: true, value: p[k], min: F[k].min, max: k === "day" ? this.draft.season_days : F[k].max, step,
       onChange: (v) => edit(() => { p[k] = k === "day" ? Math.round(v) : v; }) }).root;
     const dup = el("button", { type: "button", class: "icon-btn", "aria-label": `Duplicate ${p.name}`, title: "Duplicate", text: "⧉", onclick: () => {
@@ -123,10 +159,7 @@ export class RangeEditor {
       this.#edit(() => { b.range.splice(b.range.indexOf(p) + 1, 0, { ...clone(p), id: newId(b.range, n2), name: n2 }); });
     } });
     const del = b.range.length > 1 ? el("button", { type: "button", class: "icon-btn", "aria-label": `Remove ${p.name}`, title: "Remove", text: "×", onclick: () => {
-      this.#edit(() => {
-        b.range = b.range.filter((x) => x !== p);
-        for (const e of [...b.calendar.promotions, ...b.calendar.markdowns, ...b.calendar.replenishment]) if (e.on === "products") e.items = e.items.filter((id) => id !== p.id);
-      });
+      this.#changeProduct(b, p, null);
     } }) : null;
     return el("tr", { title: `id: ${p.id}` }, el("td", {}, name.root), el("td", {}, cat.root), el("td", { class: "num" }, num("price", 0.01)),
       el("td", { class: "num" }, num("cost", 0.01)), el("td", { class: "num" }, num("day", 1)), el("td", { class: "row-actions" }, dup, del));
@@ -154,29 +187,25 @@ export class RangeEditor {
     const c = card(`${possessive(b.name)} calendar`, { sub: "promotions (bars), replenishment (a band, a tick on each order day), markdowns (shaded to the season's end, a tick on each day they act), products landing (diamonds)", right: tag(false) });
     const gantt = el("div", { class: "calendar-box" });
     const days = this.draft.season_days;
-    const add = (kind, make) => {
+    const notice = el("p", { class: "note", role: "status", hidden: true });
+    const addButton = (kind) => el("button", { type: "button", class: "btn small", text: `Add ${kind}`, onclick: () => {
       const list = b.calendar[LISTS[kind]];
-      const e = make(list);
-      this.#edit(() => { list.push(e); });
-      this.selected = { kind, i: list.length - 1 }; this.#render();
-    };
-    const addP = el("button", { type: "button", class: "btn small", text: "Add promotion", onclick: () => add("promotion", (list) => {
-      const name = newName(list, "New promotion");
-      return { id: newId(list, name), name, on: "range", items: [], from: 1, to: 7, depth: 0.2, tiers: b.loyalty.tiers.map((t) => t.id), areas: [] };
-    }) });
-    const addM = el("button", { type: "button", class: "btn small", text: "Add markdown", onclick: () => add("markdown", (list) => {
-      const name = newName(list, "New markdown"); const day = Math.max(1, days - 13);
-      return { id: newId(list, name), name, on: "range", items: [], from: day, to: day, weekdays: [], which: "all", by: 0.05, min_days: 14, rest_days: 0, mode: "to", depth: 0.3, max: 0.6 };
-    }) });
-    const addR = el("button", { type: "button", class: "btn small", text: "Add replenishment", onclick: () => add("replenishment", (list) => {
-      const name = newName(list, "New replenishment");
-      // On a weekday no other entry orders on, where there is one.
-      const taken = new Set(list.flatMap((x) => (x.weekdays.length ? x.weekdays : WEEKDAYS)));
-      const wd = ["Mon", "Thu", "Tue", "Wed", "Fri", "Sat", "Sun"].find((w) => !taken.has(w)) ?? "Mon";
-      return { id: newId(list, name), name, on: "range", items: [], from: 1, to: days, weekdays: [wd], rule: "top_up", cover: 1.25, reorder: 1.25 };
-    }) });
-    this.editorBox = el("div", { class: "entry-editor" });
-    c.body.append(el("div", { class: "row" }, addP, addR, addM), el("div", { class: "calendar-layout" }, gantt, this.editorBox),
+      const slot = newSlot(kind, list, days);
+      if (!slot) {
+        notice.hidden = false;
+        notice.textContent = `No free day for a whole-range ${kind}. Shorten or move an existing entry first.`;
+        return;
+      }
+      const name = newName(list, `New ${kind}`);
+      const settings = kind === "promotion" ? { depth: 0.2, tiers: b.loyalty.tiers.map((t) => t.id), areas: [] }
+        : kind === "markdown" ? { weekdays: [], which: "all", by: 0.05, min_days: Math.min(14, days), rest_days: 0, mode: "to", depth: 0.3, max: 0.6 }
+          : { weekdays: [], rule: "top_up", cover: 1.25, reorder: 1.25 };
+      this.selected = { kind, i: list.length };
+      this.#edit(() => list.push({ id: newId(list, name), name, on: "range", items: [], ...settings, ...slot }));
+      this.#revealEntry();
+    } });
+    this.editorBox = el("div", { class: "entry-editor", tabindex: "-1" });
+    c.body.append(el("div", { class: "row wrap" }, ...["promotion", "replenishment", "markdown"].map(addButton)), notice, el("div", { class: "calendar-layout" }, gantt, this.editorBox),
       el("p", { class: "note", text: "A product has at most one promotion on any day for any household: two on the same product and day must reach different tiers or areas. It takes at most one replenishment entry and one markdown entry a day. A product no replenishment entry covers gets its opening allocation and nothing more. The Market tab shows the promotions running each day, and the Assortment tab shows the calendar as it ran." }));
     this.gantt = gantt;
     requestAnimationFrame(() => this.#drawGantt());
@@ -208,7 +237,12 @@ export class RangeEditor {
       return false;
     };
     // An entry of `kind`, drawn as `as` in each row it's on.
-    const place = (e, i, kind, as, item) => { for (const t of targets(e)) if (ensure(t)) rows[rowOf.get(t)][as].push({ ...item, key: key(kind, i) }); };
+    const place = (e, i, kind, as, item) => {
+      const dest = targets(e).filter(ensure);
+      const k = key(kind, i);
+      if (!dest.length) row(k, `Choose ${e.on}`)[as].push({ ...item, key: k, bad: true });
+      for (const t of dest) rows[rowOf.get(t)][as].push({ ...item, key: k });
+    };
     const sound = (e) => Number.isInteger(e.from) && Number.isInteger(e.to) && e.from <= e.to;
     b.calendar.promotions.forEach((e, i) => place(e, i, "promotion", "bars", { name: e.name, from: e.from, to: Math.max(e.from, e.to), depth: e.depth, colour: b.colour, bad: bad.has(key("promotion", i)), note: reachText(e, b, d) }));
     b.calendar.replenishment.forEach((e, i) => {
@@ -229,6 +263,73 @@ export class RangeEditor {
     } });
   }
 
+  #revealEntry() {
+    requestAnimationFrame(() => {
+      this.editorBox?.focus({ preventScroll: true });
+      this.editorBox?.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  // Changing scope is atomic. Cancelling or closing the picker keeps the
+  // original scope and the saved draft intact.
+  #choose(scope, choices, saved, apply) {
+    const title = `Choose ${scope}`;
+    const selected = new Set(choices.filter((x) => saved.includes(x.id)).map((x) => x.id));
+    const dialog = el("dialog", { class: "target-picker", "aria-label": title });
+    const count = el("span", { class: "note", role: "status" });
+    const cancel = el("button", { type: "button", class: "btn", text: "Cancel", onclick: () => dialog.close() });
+    const save = el("button", { type: "button", class: "btn primary", text: "Apply selection", onclick: () => {
+      if (selected.size) { dialog.close(); apply([...selected]); }
+    } });
+    const refresh = () => {
+      count.textContent = selected.size ? `${selected.size} of ${choices.length} selected` : "Select at least one to continue.";
+      save.disabled = !selected.size;
+    };
+    const list = el("div", { class: "target-list" }, ...choices.map((x) => checkbox({
+      label: x.name, checked: selected.has(x.id), onChange: (v) => {
+        if (v) selected.add(x.id); else selected.delete(x.id);
+        refresh();
+      },
+    }).root));
+    dialog.append(el("h2", { text: title }), count, list, el("div", { class: "row" }, cancel, save));
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    refresh();
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
+  #feedback() {
+    const s = this.selected;
+    if (!s || !this.feedback) return;
+    const list = this.b.calendar[LISTS[s.kind]];
+    const e = list[s.i];
+    if (!e) return;
+    const days = this.draft.season_days;
+    const busy = reservedDays(list, this.b.range, e, days);
+    const clash = entryDays(e).find((day) => busy.has(day));
+    const path = `brands[${this.brandIndex + 1}].calendar.${LISTS[s.kind]}[${s.i + 1}]`;
+    this.feedback.replaceChildren();
+    if (clash) {
+      const slot = freeSlot(e, busy, days);
+      const message = `“${busy.get(clash)}” already covers this selection on day ${clash}.`;
+      this.feedback.append(el("div", { class: "bad", text: message }));
+      if (slot) {
+        const label = slot.from === slot.to ? `day ${slot.from}` : `days ${slot.from}–${slot.to}`;
+        this.feedback.append(el("button", { class: "btn small", type: "button", text: `Move to ${label}`, onclick: () => {
+          this.world.edit(() => Object.assign(e, slot));
+          this.#scheduleCheck(0);
+          this.#drawGantt();
+          this.#renderEntry();
+        } }));
+      } else this.feedback.append(el("p", { class: "note", text: "Change the dates or narrow the selection to avoid overlap." }));
+    }
+    for (const p of this.problems) {
+      if (p.path.startsWith(path + ".") && p.path !== path + ".items") {
+        this.feedback.append(el("div", { class: "bad", text: p.message }));
+      }
+    }
+  }
+
   // The selected entry, in the panel beside the Gantt.
   #renderEntry() {
     const b = this.b; const box = this.editorBox; if (!b || !box) return;
@@ -243,19 +344,50 @@ export class RangeEditor {
       else if (s.kind === "markdown") line.textContent = `${markdownText(e, b, d)}.`;
       else line.textContent = `Days ${e.from} to ${e.to}: ${fmt.pct(e.depth)} off ${onText(e, b, d)}, for ${reachText(e, b, d)}.`;
     };
-    const edit = (fn, panel = false) => { this.world.edit(fn); this.#scheduleCheck(); this.#drawGantt(); if (panel) this.#renderEntry(); else say(); };
+    const edit = (fn, panel = false) => {
+      this.world.edit(fn);
+      this.#scheduleCheck();
+      this.#drawGantt();
+      if (panel) this.#renderEntry();
+      else { say(); this.#feedback(); }
+    };
     const name = textField({ label: "Name", value: e.name, maxLength: 60, onChange: (v) => edit(() => { e.name = v; }) });
-    const on = segmented({ label: "What it's on", value: e.on, options: ON, onChange: (v) => edit(() => { e.on = v; e.items = []; }, true) });
+    const choices = (scope) => scope === "products" ? b.range : d.categories.filter((x) => b.range.some((p) => p.category === x.id));
+    const on = segmented({ label: "What it's on", value: e.on, options: ON, onChange: (scope) => {
+      if (scope === e.on) return;
+      on.set(e.on);
+      const remembered = this.selections.get(e) ?? {};
+      const apply = (ids) => {
+        if (e.on !== "range") remembered[e.on] = e.items.slice();
+        this.selections.set(e, remembered);
+        edit(() => { e.on = scope; e.items = ids; }, true);
+      };
+      if (scope === "range") apply([]);
+      else this.#choose(scope, choices(scope), remembered[scope] ?? [], apply);
+    } });
     let items = null;
-    if (e.on === "categories") {
-      const cats = d.categories.filter((x) => b.range.some((p) => p.category === x.id));
-      items = el("div", { class: "checks" }, ...cats.map((x) => checkbox({ label: x.name, checked: e.items.includes(x.id), onChange: (v) => edit(() => {
-        e.items = v ? [...e.items, x.id] : e.items.filter((id) => id !== x.id);
-      }) }).root));
-    } else if (e.on === "products") {
-      items = el("div", { class: "checks product-checks" }, ...b.range.map((p) => checkbox({ label: p.name, checked: e.items.includes(p.id), onChange: (v) => edit(() => {
-        e.items = v ? [...e.items, p.id] : e.items.filter((id) => id !== p.id);
-      }) }).root));
+    if (e.on !== "range") {
+      const options = choices(e.on);
+      const selection = el("p", { class: "note", role: "status" });
+      const count = () => {
+        const n = options.filter((x) => e.items.includes(x.id)).length;
+        selection.classList.toggle("bad", !n);
+        selection.textContent = n ? `${n} of ${options.length} selected` : `Select at least one ${e.on === "products" ? "product" : "category"} or choose Whole range.`;
+      };
+      count();
+      items = el("div", {}, selection, el("div", { class: "checks product-checks" }, ...options.map((x) => {
+        const check = checkbox({ label: x.name, checked: e.items.includes(x.id), onChange: (v) => {
+          const next = options.filter((o) => o.id === x.id ? v : e.items.includes(o.id)).map((o) => o.id);
+          if (!next.length) {
+            check.set(true);
+            selection.textContent = "Select another item before clearing the last one.";
+            return;
+          }
+          edit(() => { e.items = next; });
+          count();
+        } });
+        return check.root;
+      })));
     }
     const day = (k, label) => numberField({ label, value: e[k], min: 1, max: d.season_days, onChange: (v) => edit(() => { e[k] = Math.round(v); }) }).root;
     const parts = [el("div", { class: "entry-kind", text: { promotion: "Promotion", markdown: "Markdown", replenishment: "Replenishment" }[s.kind] }),
@@ -263,16 +395,26 @@ export class RangeEditor {
     if (s.kind === "promotion") {
       const depth = settingLever(schema.fields.promotion.depth, { value: e.depth, onChange: (v) => edit(() => { e.depth = v; }) }).root;
       parts.push(el("div", { class: "two" }, day("from", "First day"), day("to", "Last day")), depth);
+      const tierHint = el("div", { class: "note", role: "status" });
       parts.push(el("h3", { class: "setup-heading", text: `Who it reaches (their tier with ${b.name})` }),
-        el("div", { class: "checks" }, ...b.loyalty.tiers.map((t) => checkbox({ label: t.name, checked: e.tiers.includes(t.id), onChange: (v) => edit(() => {
-          e.tiers = v ? [...e.tiers, t.id] : e.tiers.filter((id) => id !== t.id);
-        }) }).root)));
+        el("div", { class: "checks" }, ...b.loyalty.tiers.map((t) => {
+          const check = checkbox({ label: t.name, checked: e.tiers.includes(t.id), onChange: (v) => {
+            if (!v && e.tiers.length === 1) {
+              check.set(true);
+              tierHint.textContent = "Choose another tier before clearing the last one.";
+              return;
+            }
+            tierHint.textContent = "";
+            edit(() => { e.tiers = v ? [...e.tiers, t.id] : e.tiers.filter((id) => id !== t.id); });
+          } });
+          return check.root;
+        })), tierHint);
       const areas = d.macro.areas ?? [];
       const every = checkbox({ label: "Every area", checked: !e.areas.length, onChange: (v) => edit(() => { e.areas = v ? [] : areas.slice(0, 1).map((a) => a.id); }, true) });
       parts.push(el("h3", { class: "setup-heading", text: "Where" }), el("div", { class: "checks" }, every.root,
         ...(e.areas.length ? areas.map((a) => checkbox({ label: a.name, checked: e.areas.includes(a.id), onChange: (v) => edit(() => {
           e.areas = v ? [...e.areas, a.id] : e.areas.filter((id) => id !== a.id);
-        }) }).root) : [])));
+        }, !v && e.areas.length === 1) }).root) : [])));
     } else {
       parts.push(...this.#whenFields(e, edit));
       if (s.kind === "replenishment") parts.push(...this.#replenishmentFields(e, b, edit));
@@ -282,10 +424,12 @@ export class RangeEditor {
       this.selected = null;
       this.#edit(() => { list.splice(s.i, 1); });
     } });
-    const mine = this.problems.filter((p) => p.path.startsWith(`brands[${this.brandIndex + 1}].calendar.${LISTS[s.kind]}[${s.i + 1}]`));
     say();
-    parts.push(line, ...mine.map((p) => el("div", { class: "bad", text: p.message })), el("div", { class: "row" }, del));
+    this.feedback = el("div", { role: "status", class: "entry-feedback" });
+    parts.splice(4, 0, this.feedback);
+    parts.push(line, el("div", { class: "row" }, del));
     box.replaceChildren(...parts.filter(Boolean));
+    this.#feedback();
   }
 
   // When a markdown or replenishment entry acts: once on a day, or on
@@ -371,7 +515,10 @@ export class RangeEditor {
 
   // ---- The model's check ----------------------------------------------------------------------
 
-  #scheduleCheck(ms = 500) {
+  #scheduleCheck(ms = 300) {
+    this.checkSeq++;
+    this.problems = [];
+    this.problemsBox?.replaceChildren(el("div", { class: "note", text: "Checking the calendar…" }));
     clearTimeout(this.checkTimer);
     this.checkTimer = setTimeout(() => this.#check(), ms);
   }
@@ -381,7 +528,11 @@ export class RangeEditor {
     if (this.root.closest("[hidden]")) return;
     const seq = ++this.checkSeq;
     let r;
-    try { r = await this.app.client.request("CHECK_WORLD", { text: this.world.text() }); } catch { return; }
+    try { r = await this.app.client.request("CHECK_WORLD", { text: this.world.text() }); }
+    catch {
+      if (seq === this.checkSeq) this.problemsBox.textContent = "Calendar check unavailable. Use Check and run to try again.";
+      return;
+    }
     if (seq !== this.checkSeq || !this.b) return;
     const i = this.brandIndex + 1; const name = this.b.name;
     this.problems = (r.problems ?? []).filter((p) => p.path.startsWith(`brands[${i}].range`) ||
@@ -389,7 +540,7 @@ export class RangeEditor {
       p.path.startsWith(`brands[${i}].stock.plan`) || (p.path.startsWith("stores[") && p.message.startsWith(`${name} sells`)));
     this.#showProblems();
     this.#drawGantt();
-    this.#renderEntry();
+    this.#feedback();
   }
 
   #showProblems() {

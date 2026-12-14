@@ -18,8 +18,46 @@ export class ScorecardTab {
   constructor(root, app) {
     this.app = app; this.brand = 1; this.scope = "ours";
     root.append(el("div", { class: "tab-intro" }, el("h1", { text: "Scorecard" }),
-      el("p", { text: "The season so far, in totals and distributions. Export the daily results for your own analysis." }),
-      el("button", { type: "button", class: "btn", text: "Export daily results (CSV)", onclick: () => app.exportCsv().catch((e) => app.error("Export failed", e)) })));
+      el("p", { text: "The season so far, in totals and distributions." })));
+    this.exports = card("CSV exports", { cls: "csv-exports" });
+    this.exports.root.tabIndex = -1;
+    this.downloads = new Map();
+    this.progress = el("span", { role: "status", class: "note" });
+    this.coverage = el("p", { class: "note" });
+    const options = [
+      ["export", "Export daily results (CSV)", "Sales, traffic and costs by brand"],
+      ["stores", "stores.csv", "Daily store and online outlet totals"],
+      ["transactions", "transactions.csv", "Household visits, purchases and refunds"],
+      ["exposures", "exposures.csv", "Contacts and conversions at season end"],
+      ["calendar", "calendar.csv", "Scheduled events for the full season"],
+    ];
+    const files = el("div", { class: "csv-files" }, ...options.map(([kind, label, description]) => {
+      const button = el("button", { class: "btn small", type: "button", text: label, disabled: true, onclick: async () => {
+        this.busy = true;
+        this.progress.textContent = `Preparing ${label}…`;
+        this.refreshExports();
+        try {
+          await app.exportCsv(kind);
+          this.progress.textContent = "Download started.";
+        } catch (e) {
+          this.progress.textContent = "";
+          app.error("Export failed", e);
+        } finally { this.busy = false; this.refreshExports(); }
+      } });
+      this.downloads.set(kind, button);
+      return el("div", {}, button, el("p", { class: "note", text: description }));
+    }));
+    app.client.addEventListener("EXPORT_PROGRESS", ({ detail: { kind, day, days } }) => {
+      this.progress.textContent = `Preparing ${kind}.csv · day ${day} of ${days}`;
+    });
+    const settings = el("button", { class: "btn small", type: "button", text: "Ad settings", onclick: () => {
+      app.selectTab("setup");
+      app.tabs.setup.open("marketing");
+      app.tabs.setup.panels.marketing.scrollIntoView({ block: "start" });
+    } });
+    this.exports.body.append(files, el("div", { class: "row wrap" }, settings, this.coverage, this.progress),
+      el("p", { class: "note", text: "Download before Setup or reload. Both start a new season and clear these results." }));
+    root.append(this.exports.root);
     const grid = el("div", { class: "grid score-grid" });
 
     const sat = card("Visits: satisfied and not", { sub: "every store, the season so far" });
@@ -62,7 +100,37 @@ export class ScorecardTab {
     root.append(grid);
   }
 
+  showExports() {
+    this.refreshExports();
+    this.exports.root.focus({ preventScroll: true });
+    this.exports.root.scrollIntoView({ block: "start" });
+  }
+
+  refreshExports() {
+    const h = this.app.header;
+    const world = this.app.world.installed;
+    const done = h?.days_done ?? 0;
+    const discrete = world?.ad_mode === "discrete";
+    for (const [kind, button] of this.downloads) {
+      button.disabled = !!this.busy || !world || (kind === "exposures" ? !h?.season_over : kind !== "calendar" && done === 0);
+    }
+    const pending = (this.app.world.draft?.ad_mode ?? "pressure") !== (world?.ad_mode ?? "pressure");
+    const state = `${done}/${h?.season_days}/${discrete}/${world?.marketing_channels.length}/${pending}`;
+    if (this.exportState === state) return;
+    this.exportState = state;
+    if (!this.busy) this.progress.textContent = "";
+    this.exports.setSub(done ? `${done} of ${h.season_days} days completed` : "Finish a day to download results.");
+    const coverage = discrete
+      ? world.marketing_channels.length ? "Household ads and offer sends. Large seasons can produce very large exposure files." : "No paid channels configured. Only offer sends are recorded."
+      : "Shared pressure records offer sends only.";
+    this.coverage.textContent = coverage + (pending ? " Press Setup to start a new season with the selected ad settings."
+      : discrete ? "" : " For paid contacts, choose Household ads before Setup.");
+  }
+
+  onShow() { this.refreshExports(); }
+
   onGeometry(geo) {
+    this.refreshExports();
     if (this.brand > geo.brands.length) this.brand = 1;
     this.brandSel.setOptions(this.app.brandOrder.map((b) => ({ value: b.index, label: b.name })), this.brand);
   }

@@ -68,6 +68,27 @@ Data goes to stdout and diagnostics to stderr. Exit codes are 0 for success,
 1 for run failure or a CSV difference, 2 for a rejected world and 3 for
 invalid usage. `diff` prints a change table and succeeds when settings differ.
 
+## Download from the browser
+
+Click **Exports** in the header, or open **Scorecard → CSV exports**.
+Downloads use the installed season, including live changes made during
+the run. The calendar describes the installed world's full schedule.
+Daily results, stores and transactions include only completed days. The
+browser keeps the original daily filename `fashion-market-season-day-N.csv`.
+The CLI calls the same aggregate `export.csv`.
+
+**Exposures** becomes available when the season finishes so that paths
+without a purchase can be labeled correctly. With **Shared pressure**,
+only offer sends have household IDs. For paid contacts, select **Setup →
+Marketing → Household ads**, press **Setup** and run the season. This
+sets `ad_mode` to `discrete` for every brand and can change sales.
+Selecting a mode in the draft does not change the season in progress.
+
+Download results before reloading or starting a new season. The browser
+keeps the recording in memory and resets it on a successful Setup. If
+validation fails, the previous recording stays available. Use `bin/fm`
+for large batches or a saved run with a manifest.
+
 ## Read the exports
 
 | File | Grain and meaning |
@@ -218,6 +239,7 @@ Keep IDs and journeys scoped to those runs.
 Rscript tools/test-fashion.R
 Rscript tools/test-fashion.R 91 5
 Rscript tools/test-fm.R --full
+node tools/test-browser.mjs --exports
 ```
 
 The CLI test covers both modes and all eight recording combinations,
@@ -225,6 +247,12 @@ renamed offers, configurable promotions, zero households, dark channels,
 unpaid visits, partial returns, cross-channel returns, non-converters and
 batch recovery. It deliberately introduces a one-cent error and a duplicate
 refund to check that reconciliation detects both.
+
+The browser test uses Chromium and Playwright. Add
+`--webr=/path/to/webr/dist` for a local webR 0.6.0 package. It reopens
+a draft with two empty selections and an overlapping markdown, repairs
+the entries through the editor, downloads all five CSVs and reconciles
+the customer, outlet and brand data in the same webR session.
 
 To repeat the browser comparison, export the default world as
 `browser-default.json` in a fresh app session. Press Setup and run at day

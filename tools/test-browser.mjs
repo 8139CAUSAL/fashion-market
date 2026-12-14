@@ -6,7 +6,7 @@
 // back from R: the outings, the cars parked in the new lot, the visits
 // from it, the occupancy, and everyone outdoors on ground they may use.
 //
-//   node tools/test-browser.mjs [--webr=/path/to/webr/dist]
+//   node tools/test-browser.mjs [--webr=/path/to/webr/dist] [--exports]
 //
 // --webr serves webR from a local copy of its npm package's dist/ in place
 // of its CDN (for machines that can't reach the CDN): the dist/ folder of
@@ -18,7 +18,11 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-const { chromium } = createRequire(import.meta.url)("playwright");      // a global install is found too
+const require = createRequire(import.meta.url);
+const { chromium } = (() => {
+  try { return require("playwright"); }
+  catch (e) { if (e.code !== "MODULE_NOT_FOUND") throw e; return require("playwright-core"); }
+})();
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const webrDir = process.argv.find((a) => a.startsWith("--webr="))?.slice(7);
@@ -67,6 +71,18 @@ console.log("Booting the model in webR…");
 await page.waitForFunction(() => window.fashion?.ready, null, { timeout: 600_000, polling: 1000 });
 const R = (code) => page.evaluate((c) => window.fashion.client.request("EVAL", { code: c }), code);
 const num = async (code) => (await R(code)).values[0];
+
+if (process.argv.includes("--exports")) {
+  try {
+    const { testExports } = await import("./browser-exports.mjs");
+    await testExports(page);
+    if (errors.length) throw new Error(errors.join("\n"));
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  process.exit(0);
+}
 
 // ---- The installed default world: built parking, real venues ------------------------------------
 

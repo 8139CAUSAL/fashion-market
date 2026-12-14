@@ -115,7 +115,23 @@ export class MarketingEditor {
       el("h3", { class: "setup-heading", text: "The pressure on the average household, by channel (0 to 100%)" }), lineBox,
       el("p", { class: "note", text: "Pressure is how much of a channel's full effect reaches a household: the day's spend, carried over from the days before by the channel's carry-over, on the channel's response curve. A household feels it times its segment's response to the channel; the average is over every household, by where they live. Where a flight runs only in some areas, its households there feel more than this average." }));
 
-    this.root.replaceChildren(el("div", { class: "filters" }, brandSel.root), this.problemsBox, el("div", { class: "grid range-grid" }, plan.root, pv.root));
+    const delivery = card("Paid ad delivery", { sub: "all brands · takes effect at Setup" });
+    const detail = el("p", { class: "note", role: "status" });
+    const explain = () => {
+      detail.textContent = d.ad_mode === "discrete"
+        ? "Each household can receive individual ads based on area spend and segment response. These contacts affect shopping. Exposures include paid ads and offer sends, even for people who never shop."
+        : "Households share area and segment pressure. Exposures include offer sends only. Choose Household ads to record individual paid contacts.";
+    };
+    const mode = segmented({ label: "Paid ad delivery", value: d.ad_mode ?? "pressure",
+      options: [{ value: "pressure", label: "Shared pressure" }, { value: "discrete", label: "Household ads" }],
+      onChange: (value) => {
+        if (value === (d.ad_mode ?? "pressure")) return;
+        this.world.edit(() => { d.ad_mode = value; });
+        explain();
+      } });
+    explain();
+    delivery.body.append(el("div", { class: "row wrap" }, mode.root, el("span", { class: "note", text: "Download CSVs under Exports. Exposure journeys close at season end." })), detail);
+    this.root.replaceChildren(delivery.root, el("div", { class: "filters" }, brandSel.root), this.problemsBox, el("div", { class: "grid range-grid" }, plan.root, pv.root));
     this.#renderBase();
     requestAnimationFrame(() => this.#drawGantt());
     this.#renderEntry();
@@ -311,7 +327,7 @@ export class MarketingEditor {
     const box = this.problemsBox; if (!box) return;
     const mine = this.#problems();
     const go = (p) => { this.goTo(p.path); this.#drawGantt(); this.#renderEntry(); };
-    box.replaceChildren(mine.length
+    fill(box, mine.length
       ? el("div", { class: "problems" }, el("b", { text: `${mine.length} problem${mine.length === 1 ? "" : "s"} with ${possessive(this.b.name)} marketing: Setup won't start this world until they're fixed` }),
         ...mine.map((p) => el("button", { type: "button", class: "problem", onclick: () => go(p) }, el("code", { text: p.path }), ` ${p.message}`)))
       : this.preview.state === "ok" ? el("div", { class: "ok-line", text: `No problems: the model can run ${possessive(this.b.name)} marketing.` }) : null);

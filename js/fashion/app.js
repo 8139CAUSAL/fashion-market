@@ -123,12 +123,13 @@ class App {
   view(partial) {
     return this.client.request("VIEW", partial).catch((e) => this.error("The view couldn't update", e));
   }
-  async exportCsv() {
-    const csv = await this.client.request("EXPORT");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const a = el("a", { href: URL.createObjectURL(blob), download: `fashion-market-season-day-${this.header?.days_done ?? 0}.csv` });
+  async exportCsv(kind = "export") {
+    const csv = await this.client.request("EXPORT", { kind });
+    const blob = csv instanceof Blob ? csv : new Blob([csv], { type: "text/csv" });
+    const name = kind === "export" ? `fashion-market-season-day-${this.header?.days_done ?? 0}.csv` : `${kind}.csv`;
+    const a = el("a", { href: URL.createObjectURL(blob), download: name });
     document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   }
 
   // Setup: a new season, in the draft world when it holds changes that
@@ -239,6 +240,10 @@ class App {
   // ---- Wiring ----------------------------------------------------------------------
 
   #wireHeader() {
+    $("#btn-exports").addEventListener("click", () => {
+      this.selectTab("scorecard");
+      this.tabs.scorecard.showExports();
+    });
     this.runButton = $("#btn-run");
     this.runButton.addEventListener("click", () => this.toggleRun());
     $("#btn-step").addEventListener("click", () => this.client.request("STEP").catch((e) => this.error("Step failed", e)));
@@ -375,6 +380,7 @@ class App {
 
   #header(h) {
     this.header = h;
+    this.tabs.scorecard.refreshExports();
     const speed = $("#speed");
     if (document.activeElement !== speed) speed.value = h.pace === "watch" ? String(h.watch_speed) : "day";
     const clock = h.pace === "watch" || h.clock_s > 0 ? h.clock : "";
