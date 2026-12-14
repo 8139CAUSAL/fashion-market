@@ -1505,15 +1505,20 @@ page (js/fashion/)                              worker (workers/sim.worker.js)
 | `js/fashion/view-3d.js`, `market-3d.js`, `store-3d.js`, `view-switch.js`, `three-loader.js` | the 3D views and their camera, the 2D/3D switch, and loading Three.js on demand |
 | `js/fashion/camera-bar.js` | the 3D camera's presets, Focus, pickers and follow perspectives over each 3D view |
 | `tools/serve.R` | the local server |
+| `bin/fm` | the command-line launcher for running Fashion Market in native R |
+| `tools/fm.R` | the CLI entry point that loads the model and dispatches commands to `tools/fm/` |
 | `tools/build-default-world.R` | how the default world was made from the city the model used to generate |
 | `tools/build-transport.mjs` | the parking, venues and the tiles they need, built by hand into the default and strip-mall worlds |
 | `tools/test-transport.R`, `tools/transport-worlds.R` | getting about: the networks, parking, venues, outings and their accounting, and two outings end to end |
 | `tools/test-browser.mjs` | the world builder and a day of the simulation in headless Chromium, the real model in webR |
 | `tools/test-scene-3d.mjs`, `tools/test-browser-3d.mjs` | the 3D views: coordinates, scenery, frames, clicks, the camera and Follow camera, and the 2D/3D switch, under node and in headless Chromium with the real model |
 | `tools/test-fashion.R` | the headless test, with its older worlds in `tools/fixtures/` |
+| `tools/test-fm.R` | tests for the CLI, exports, household exposures, batches and stitched seasons |
+| `tools/fm-reconcile.R` | checks that customer events, store totals and the brand export agree with the simulation ledger and daily tallies |
 | `tools/test-sw.mjs` | the service worker's test |
 | `tools/test-grid-editor.mjs`, `tools/fake-dom.mjs` | the editors' canvas, tested against a stand-in for the browser |
 | `tools/test-world-builder.mjs`, `tools/test-world-builder.R` | the world builder: drawn tiles to the model's NetLogoR patches, and what drawn edits do in the model (`tools/fixtures/spatial-contract.json`, `tools/fixtures/geographies/`) |
 | `docs/world-builder-checklist.md` | the world builder's checklist, with the audit it started from |
+| `docs/fm.md` | the [CLI guide](docs/fm.md), with examples, export definitions and browser parity results |
 | `docs/transport-design.md` | getting about: what the model assumed before, the design, the parameters and their assumptions |
 | `screenshots/` | the images in this README |
