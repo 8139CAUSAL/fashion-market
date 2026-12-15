@@ -30,6 +30,7 @@ export class ScorecardTab {
       ["transactions", "transactions.csv", "Household visits, purchases and refunds"],
       ["exposures", "exposures.csv", "Contacts and conversions at season end"],
       ["calendar", "calendar.csv", "Scheduled events for the full season"],
+      ["checkpoint", "Save checkpoint", "Live state at run end. Resume in Setup with a compatible world."],
     ];
     const files = el("div", { class: "csv-files" }, ...options.map(([kind, label, description]) => {
       const button = el("button", { class: "btn small", type: "button", text: label, disabled: true, onclick: async () => {
@@ -112,7 +113,7 @@ export class ScorecardTab {
     const done = h?.days_done ?? 0;
     const discrete = world?.ad_mode === "discrete";
     for (const [kind, button] of this.downloads) {
-      button.disabled = !!this.busy || !world || (kind === "exposures" ? !h?.season_over : kind !== "calendar" && done === 0);
+      button.disabled = !!this.busy || !world || (["exposures", "checkpoint"].includes(kind) ? !h?.season_over : kind !== "calendar" && done === 0);
     }
     const pending = (this.app.world.draft?.ad_mode ?? "pressure") !== (world?.ad_mode ?? "pressure");
     const state = `${done}/${h?.season_days}/${discrete}/${world?.marketing_channels.length}/${pending}`;
@@ -179,7 +180,7 @@ export class ScorecardTab {
       ...(c.written_down ? [{ label: "Stock write-down", value: -c.writedown }] : []), { label: "Contribution", value: c.contribution, total: true }] });
     const who = this.app.brandName(c.brand);
     const left = c.written_down
-      ? `${who} ended the season with ${fmt.money(c.stock_left)} of stock left at cost, written down to the ${fmt.pct(c.salvage)} it fetches: ${fmt.money(c.writedown)} off its contribution. Logistics: ${fmt.int(c.deliveries)} store deliveries, ${fmt.int(c.shipped)} units shipped.`
+      ? `${who} ended the season with ${fmt.money(c.stock_left)} of stock left at cost. Closing at ${fmt.pct(c.salvage)} of cost reduces contribution by ${fmt.money(c.writedown)}. A checkpoint keeps the stock. Logistics: ${fmt.int(c.deliveries)} store deliveries, ${fmt.int(c.shipped)} units shipped.`
       : `${who} has ${fmt.money(c.stock_left)} of stock left at cost (in its stores, on the way and at its DC). At the season's end what's left is written down to the ${fmt.pct(c.salvage)} of cost it fetches. Logistics so far: ${fmt.int(c.deliveries)} store deliveries, ${fmt.int(c.shipped)} units shipped.`;
     const back = ` Gross sales ${fmt.money(c.gross)}, refunds ${fmt.money(c.refunds)} (${fmt.int(c.returned_units)} items, booked on the day they came back), net sales ${fmt.money(c.sales)}.`
       + ` Cost of goods is net of the returns: back in stock, their cost comes off; of those, ${fmt.int(c.written_off_units)} were written off, at cost.`

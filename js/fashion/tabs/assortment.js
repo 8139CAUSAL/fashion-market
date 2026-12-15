@@ -20,7 +20,7 @@ export class AssortmentTab {
   constructor(root, app) {
     this.app = app; this.brand = 1; this.category = 0; this.sort = { key: "revenue", dir: -1 };
     root.append(el("div", { class: "tab-intro" }, el("h1", { text: "Assortment" }),
-      el("p", { text: "Each brand buys its season up front, holds it at a distribution centre, and sends it to its stores by size; its online store sells straight from the DC. Shoppers only take their own size, and each area runs to different sizes, so how the stock is split decides who finds nothing on the rack. A returned item goes back into the stock of the store it's returned to (or the DC), unless it's written off, and sells again: sold here is net of returns." })));
+      el("p", { text: "Each brand buys stock at the start of the series, holds it at a distribution centre, and sends it to its stores by size; its online store sells straight from the DC. Shoppers only take their own size, and each area runs to different sizes, so how the stock is split decides who finds nothing on the rack. A returned item goes back into the stock of the store it's returned to (or the DC), unless it's written off, and sells again: sold here is net of returns." })));
     this.brandSel = select({ label: "Brand", value: 1, options: [], onChange: (v) => { this.brand = Number(v); app.view({ brand: this.brand }); } });
     this.catSel = select({ label: "Category", value: 0, options: [{ value: 0, label: "Every category" }], onChange: (v) => { this.category = Number(v); this.#render(); } });
     root.append(el("div", { class: "filters" }, this.brandSel.root, this.catSel.root));
@@ -184,7 +184,7 @@ export class AssortmentTab {
           { value: fmt.money2(s.price), name: s.markdown > 0 ? `now (${fmt.pct(s.markdown)} off ${fmt.money2(s.full_price)})` : "full price" },
           { value: fmt.int(s.net_sold), name: `sold, net of ${fmt.int(s.returned)} returned, of ${fmt.int(s.bought)} bought` },
           { value: fmt.int(s.lost), name: "asked for in a size that wasn't there" },
-          { value: `day ${s.day}`, name: "in the stores from" }]));
+          { value: `series day ${s.day}`, name: "in the stores from" }]));
         c.addEventListener("pointerleave", () => tooltip.hide());
       });
     });
@@ -193,7 +193,7 @@ export class AssortmentTab {
 
   #table(styles) {
     const cols = [
-      ["name", "Product", (s) => s.name], ["state", "State", (s) => s.state], ["day", "Lands", (s) => `day ${s.day}`, true],
+      ["name", "Product", (s) => s.name], ["state", "State", (s) => s.state], ["day", "Lands in series", (s) => `day ${s.day}`, true],
       ["full_price", "Full price", (s) => fmt.money2(s.full_price), true], ["price", "Price now", (s) => fmt.money2(s.price), true],
       ["bought", "Bought", (s) => fmt.int(s.bought), true], ["sold", "Sold", (s) => fmt.int(s.sold), true],
       ["sold_online", "Of which online", (s) => fmt.int(s.sold_online), true], ["returned", "Returned", (s) => fmt.int(s.returned), true],

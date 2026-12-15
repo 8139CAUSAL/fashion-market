@@ -45,9 +45,10 @@ week_of <- function(day) (day - 1L) %/% 7L + 1L
 # brands' products in the stores that are at half price or less, on the
 # racks today (the Assortment's "Clearance").
 season_curve <- function(day) {
-  w <- week_of(day)
-  drops <- mean(.rowSums(PROD_OK & PROD_WEEK == w, N_BRANDS, N_PROD) > 0)
-  1 + 0.18 * (w <= 2) + 0.1 * drops + 0.12 * clearance_share()
+  curve <- WORLD$season_curve
+  drops <- mean(.rowSums(PROD_OK & launched & PROD_WEEK == week_of(day) & !opening_products, N_BRANDS, N_PROD) > 0)
+  1 + curve$launch_lift * (series_day(day) <= launch_until) +
+    curve$drop_lift * drops + curve$clearance_lift * clearance_share()
 }
 
 # Each brand's price position today: its list prices' against the market,
@@ -88,9 +89,23 @@ radius_km <- function(h) {
   SEGMENTS$radius_km[mk$hh$segment[h]] * matrix(TIER_RADIUS[cbind(rep(seq_len(N_BRANDS), each = length(h)), as.vector(mk$tier[h, , drop = FALSE]))], length(h))
 }
 
+# A fresh wallet contains a staggered fraction of the current allowance
+# plus some savings. Phase zero is payday, so it opens before that deposit.
+opening_wallet <- function(h) {
+  residual <- ((h$pay_period - h$pay_phase) %% h$pay_period) / h$pay_period
+  h$wallet_ref * residual + h$buffer_rank * (h$wallet_cap - h$wallet_ref)
+}
+
+payday <- function() {
+  h <- mk$hh
+  due <- (series_day() - 1L + h$pay_phase) %% h$pay_period == 0L
+  mk$budget_left[due] <<- pmin(h$wallet_cap[due], mk$budget_left[due] + h$wallet_ref[due])
+}
+
 start_day <- function() {
   day <<- day + 1L
   new_today()
+  payday()
   dow <- dow_of(day)
   morning()                              # stock lands and arrives, the calendar orders and marks down (stock.R)
   prices_today()                         # the promotions running today (calendar.R)
@@ -110,7 +125,7 @@ start_day <- function() {
   reach_any <- .rowSums(mk$near_km <= radius_km(all_h), n, N_BRANDS) > 0 | any(ONLINE$on)
   lift <- if (is.null(mk$marketing$memory)) mk$marketing$lift[cbind(hh$bin, seg)] else mk$marketing$lift
   shop <- SEGMENTS$shop[seg] * DOW_TRAFFIC[dow] * season_curve(day) * DEMAND_EVENT[day] *
-    sqrt(pmax(0, mk$budget_left / hh$budget)) *
+    sqrt(pmax(0, mk$budget_left / hh$wallet_ref)) *
     (1 + lift + PROMO_SHOP * SEGMENTS$promo[seg] * heard) * mk$at$shop * reach_any
   i <- which(runif(n) < shop)
   m <- length(i)
@@ -372,7 +387,8 @@ end_day <- function() {
   rf <- refunds_today()
   if (length(rf$hh)) {
     back <- rowsum(rf$refund, rf$hh)
-    mk$budget_left[as.integer(rownames(back))] <<- mk$budget_left[as.integer(rownames(back))] + back[, 1]
+    refunded <- as.integer(rownames(back))
+    mk$budget_left[refunded] <<- pmin(hh$wallet_cap[refunded], mk$budget_left[refunded] + back[, 1])
   }
   mk$grudge <<- mk$grudge * P$memory
   if (any(bad)) {

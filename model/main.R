@@ -46,13 +46,21 @@ selected <- list(household = NA_integer_, visit = NA_integer_, visit_day = NA_in
 homes_version <- 0L
 world_version <- 0L
 
-setup <- function(seed = P$seed, record_sales = FALSE) {
+setup <- function(seed = P$seed, record_sales = FALSE, parent = NULL) {
+  check_series(parent, WORLD)
+  if (!is.null(parent) && seed != parent$seed) stop("A continuation must use the checkpoint seed")
+  series_offset <<- series_origin(parent)
+  launch_until <<- launch_end(WORLD$season_curve,parent$launch_until)
   P$seed <<- seed
   set.seed(seed)
   if (is.null(fl)) { fl <<- build_floors(); world_version <<- world_version + 1L }
   MAX_SERVERS <<- fl$max_servers
   if (is.null(city)) { city <<- build_city(); hh_cache <<- NULL }
-  if (is.null(hh_cache)) {
+  if (!is.null(parent)) {
+    hh_cache <<- economic_profile(parent$households)
+    hh_cache$agents <<- household_agents(hh_cache, hh_cache$n, MACRO$patch_m)
+    world_version <<- world_version + 1L
+  } else if (is.null(hh_cache) || is.null(hh_cache$agents)) {
     hh_cache <<- build_households()
     world_version <<- world_version + 1L
   }
@@ -74,24 +82,31 @@ setup <- function(seed = P$seed, record_sales = FALSE) {
   wom_at <- if (n) wom_patch(wom, hh_cache$x, hh_cache$y)
   mk <<- list(hh = hh_cache, km = km_cache$km, tcost = km_cache$cost, mode = km_cache$mode, fac = km_cache$fac,
               park_fail = matrix(0, n, max(1L, N_FAC)), near_km = near, near_store = near_store,
-              grudge = matrix(0, n, N_BRANDS), last_brand = integer(n), budget_left = hh_cache$budget, customer = matrix(FALSE, n, N_BRANDS),
+              grudge = matrix(0, n, N_BRANDS), last_brand = integer(n), budget_left = opening_wallet(hh_cache), customer = matrix(FALSE, n, N_BRANDS),
               wom = wom, wom_at = wom_at, wom_cell = if (n) cellFromPxcorPycor(wom, wom_at[, "pxcor"], wom_at[, "pycor"]) else integer(),
-              tier = hh_cache$tier0, tier0 = hh_cache$tier0, spend = matrix(0, n, N_BRANDS), spend_max = matrix(0, n, N_BRANDS), spend_day = 0L)
+              tier = hh_cache$tier0, tier0 = hh_cache$tier0, spend = matrix(0, n, N_BRANDS), qualifying = vector("list", LOYALTY_DAYS), spend_day = 0L)
+  # A subsequent fresh Setup must use its own starting tiers and preferences.
+  if (!is.null(parent)) hh_cache <<- NULL
   prev <<- NULL
   season_log <<- list(n = 0L, m = matrix(0L, 3500L * SEASON_DAYS, 5), sales = numeric(3500L * SEASON_DAYS))
   day <<- 0L; season_over <<- FALSE
   selected <<- list(household = NA_integer_, visit = NA_integer_, visit_day = NA_integer_, inspect = NULL)
+  # Rebuild the local plan even when Setup is repeated in the same process.
+  PROD_DAY <<- PLANNED_DAY
+  PROD_WEEK <<- week_of(PROD_DAY)
+  opening_products <<- matrix(FALSE, N_BRANDS, N_PROD)
   init_catalogue()
   init_tally()
   init_ledger()
-  if (record_sales) {
-    ledger$sale_visit <<- integer()
-    ledger$sale_tier <<- integer()
-  }
   new_today()
-  init_stock()
   init_calendar()
-  init_offers()
+  resume_offers(parent)
+  if (is.null(parent)) {
+    init_stock()
+  } else {
+    restore_boundary(parent)
+  }
+  MARKETING <<- marketing_schedule(CHANNELS,MARKETING_PLANS,AREA_HOME_SHARES,SEASON_DAYS,parent$carry)
   start_day()
   homes_version <<- homes_version + 1L
   invisible(TRUE)

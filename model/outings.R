@@ -344,10 +344,13 @@ og_at_fac <- function(o) {
 retry_returns <- function(lines) {
   if (!length(lines)) return(invisible())
   nxt <- day + 1L
-  ok <- lines[nxt <= SEASON_DAYS & nxt <= ledger$i[lines, "in_hand"] + RETURNS$window_days[ledger$i[lines, "brand"]]]
+  ok <- lines[nxt <= ledger$until[lines]]
   gone <- setdiff(lines, ok)
   if (length(gone)) { ledger$i[gone, "due"] <<- 0L; ledger$i[gone, "reason"] <<- 0L; ledger$i[gone, "fate"] <<- 0L }
-  if (length(ok)) { ledger$i[ok, "due"] <<- nxt; ledger$due[[nxt]] <<- c(ledger$due[[nxt]], ok) }
+  if (length(ok)) {
+    ledger$i[ok, "due"] <<- nxt
+    if (nxt <= SEASON_DAYS) ledger$due[[nxt]] <<- c(ledger$due[[nxt]], ok)
+  }
 }
 
 # Shoppers reaching store doors at `arrive`: a visit each (store.R takes
@@ -542,7 +545,7 @@ next_stop <- function(o, s, t) {
     W[cbind(row, si)] <- w
   }
   none <- .rowSums(is.finite(W), m, S) == 0
-  home <- P$outside - 0.5 * log(pmax(1e-9, (mk$budget_left[h] - og$spent[o]) / mk$hh$budget[h])) + gumbel(m)
+  home <- P$outside - 0.5 * log(pmax(1e-9, (mk$budget_left[h] - og$spent[o]) / mk$hh$wallet_ref[h])) + gumbel(m)
   V <- W + matrix(gumbel(m * S), m)
   pick <- row_max(cbind(home, V))$k - 1L
   store[ask] <- pick

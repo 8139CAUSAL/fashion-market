@@ -26,6 +26,7 @@ fm_world <- function(a, patch=NULL) {
   base <- fm_parse(a$files[1])
   W <- tryCatch(world_resolve(world_upgrade(base), file.path(a$repo, "layouts")),
                 error=function(e) fm_abort(2L, conditionMessage(e)))
+  W <- world_defaults(W)
   notes <- UPGRADE_NOTES
   if (!is.null(patch)) {
     env <- list2env(list(W=W), parent=globalenv())
@@ -33,6 +34,7 @@ fm_world <- function(a, patch=NULL) {
     W <- env$W
   }
   if (!is.null(a$seed) && is.list(W)) W$seed <- a$seed
+  if (is.list(W) && !"ad_mode" %in% names(W) && !is.null(a$parent_mode)) W$ad_mode <- a$parent_mode
   if (!is.null(a[["ad-mode"]]) && is.list(W)) W$ad_mode <- a[["ad-mode"]]
   fm_validate(world_check(W), notes)
   text <- world_text(W)

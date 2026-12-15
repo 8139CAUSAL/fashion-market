@@ -16,3 +16,11 @@ node_modules/
 # Simulation outputs and temporary run directories
 runs/
 *.partial-*/
+
+# Local implementation notes and planning drafts
+/docs/world-builder-checklist.md
+/docs/transport-design.md
+/_fix_dec15.md
+/_fix.md
+/_cli.md
+/_fashion_todo.md

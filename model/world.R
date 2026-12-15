@@ -573,14 +573,35 @@ upgrade_v11 <- function(W) {
 # Every problem with a world, as list(path, message, tiles), where `tiles`
 # (for a map or a floor plan) are the cells to highlight: row and column
 # from the top left, 0-based. An empty list means the world can be set up.
+# Optional extensions to v12. Keep the source JSON round-trippable and
+# materialize defaults for editing, validation and effective run worlds.
+world_defaults <- function(W) {
+  fill <- function(x, defaults) {
+    if (!is.list(x) || is.null(names(x))) return(x)
+    for (k in setdiff(names(defaults), names(x))) x[[k]] <- defaults[[k]]
+    x
+  }
+  if (!is.list(W)) return(W)
+  if (!"season_curve" %in% names(W)) W$season_curve <- CURVE_DEFAULTS
+  else W$season_curve <- fill(W$season_curve, CURVE_DEFAULTS)
+  if (is.list(W$segments)) W$segments <- lapply(W$segments, fill, PAY_DEFAULTS)
+  if (is.list(W$macro)) {
+    if (is.list(W$macro$areas)) W$macro$areas <- lapply(W$macro$areas, fill, AREA_DEFAULTS)
+    W$macro$default_makeup <- fill(W$macro$default_makeup, AREA_DEFAULTS)
+  }
+  W
+}
+
 world_check <- function(W) {
+  W <- world_defaults(W)
   pb <- problem_list()
   if (!is.list(W) || is.null(names(W))) { pb$add("", "a world file is a JSON object"); return(pb$get()) }
   if (!identical(W$kind, WORLD_KIND)) pb$add("kind", sprintf("must be \"%s\"", WORLD_KIND))
   if (!identical(as.integer(W$version), WORLD_VERSION)) pb$add("version", sprintf("must be %d", WORLD_VERSION))
   required <- c("kind", "version", "name", "seed", "season_days", "demand_events", "categories", "marketing_channels", "macro", "layouts",
                 "stores", "families", "brands", "segments", "market")
-  pb$keys(W, "", c(required, "ad_mode"), required)
+  pb$keys(W, "", c(required, "ad_mode","season_curve"), required)
+  pb$fields(W$season_curve, "season_curve", FIELDS$season[names(CURVE_DEFAULTS)])
   if ("ad_mode" %in% names(W) && !(is.character(W$ad_mode) && length(W$ad_mode)==1L &&
                                   W$ad_mode %in% c("pressure","discrete")))
     pb$add("ad_mode", 'must be "pressure" or "discrete"')
@@ -665,7 +686,10 @@ problem_list <- function() {
     invisible(TRUE)
   }
   # A number checked against its range in `f` (an entry of FIELDS).
-  setting <- function(x, path, f) if (identical(f$kind, "int")) int(x, path, f$min, f$max) else num(x, path, f$min, f$max)
+  setting <- function(x, path, f) {
+    if (is.null(x)) return(add(path, "a numeric setting is required"))
+    if (identical(f$kind, "int")) int(x, path, f$min, f$max) else num(x, path, f$min, f$max)
+  }
   # An object of numeric settings, each checked against its range in `spec`
   # (a section of FIELDS), with `extra` keys checked by the caller.
   fields <- function(x, path, spec, extra = character()) {
@@ -1158,7 +1182,7 @@ check_calendar <- function(cal, path, brand_name, range, cats, tiers, area_ids, 
       x <- ofs[[k]]; p <- item_path(op, k)
       if (!isTRUE(pb$keys(x, p, OFFER_KEYS))) next
       pb$str(x$name, join_path(p, "name"), 60)
-      if (isTRUE(pb$int(x$from, join_path(p, "from"), 1, days)) & isTRUE(pb$int(x$to, join_path(p, "to"), 1, days)) && x$to < x$from) {
+      if (isTRUE(pb$int(x$from, join_path(p, "from"), 1, days)) & isTRUE(pb$int(x$to, join_path(p, "to"), 1, days + MAX_SEASON_DAYS)) && x$to < x$from) {
         pb$add(join_path(p, "to"), sprintf("day %d is before its first day, %d", x$to, x$from))
       }
       for (f in names(FIELDS$offer)) pb$setting(x[[f]], join_path(p, f), FIELDS$offer[[f]])
@@ -1346,6 +1370,7 @@ space_install <- function() {
 # keys are the same), the routes (the map and where the stores stand) and
 # the households (the map, the segments and the brands' tastes and tiers).
 world_install <- function(W) {
+  W <- world_defaults(W)
   num <- function(items, field) vapply(items, function(x) as.numeric(x[[field]]), 0)
   chr <- function(items, field) vapply(items, function(x) as.character(x[[field]]), "")
 
@@ -1435,7 +1460,7 @@ world_install <- function(W) {
   keys <- list(
     layouts = world_text(list(W$layouts, lapply(cats, `[`, c("key", "name")))),
     routes = world_text(list(W$macro[c("patch_m", "tiles", "road_mps", "local_mps", "walk_mps", "parking", "venues")], lapply(st, `[`, c("x", "y")))),
-    households = world_text(list(W$macro, lapply(segs, `[`, c("id", "budget", "car_share")),
+    households = world_text(list(W$macro, lapply(segs, `[`, c("id", "budget", "car_share", names(PAY_DEFAULTS))),
                                  lapply(br, function(b) list(b$id, b$fit, lapply(b$loyalty$tiers, `[`, c("id", "share")))))))
   if (!identical(keys$layouts, world_key$layouts)) fl <<- NULL
   if (!identical(keys$routes, world_key$routes)) city <<- NULL
@@ -1479,7 +1504,8 @@ range_install <- function(brands) {
     PROD_DAY[b, k] <<- vapply(r, function(x) as.numeric(x$day), 0)
   }
   PROD_OK <<- PROD_CAT > 0L
-  PROD_WEEK <<- (PROD_DAY - 1) %/% 7 + 1
+  PLANNED_DAY <<- PROD_DAY
+  PROD_WEEK <<- week_of(PROD_DAY)
   per <- matrix(0L, B, N_CATS)
   for (b in seq_len(B)) per[b, ] <- tabulate(PROD_CAT[b, PROD_OK[b, ]], N_CATS)
   CARRIES <<- per > 0L
@@ -1538,6 +1564,7 @@ world_check_file <- function(path, prefab_dir = NULL) {
   W <- tryCatch(world_upgrade(world_parse(read_text(path))), error = function(e) e)
   if (inherits(W, "error")) return(list(problems = list(list(path = "", message = conditionMessage(W), tiles = NULL)), text = NULL, notes = I(character())))
   if (!is.null(prefab_dir)) W <- world_resolve(W, prefab_dir)
+  W <- world_defaults(W)
   list(problems = world_check(W), text = world_text(W), notes = I(UPGRADE_NOTES))
 }
 

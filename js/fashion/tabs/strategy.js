@@ -46,7 +46,7 @@ export class StrategyTab {
     this.spend = new BarChart(spc.body, { height: 180, format: fmt.money, valueLabels: true, catWidth: 60 });
     const hr = card("Average receipt history", { sub: "by week · the week's sales less its refunds ÷ receipts and online orders" });
     this.receipt = new LineChart(hr.body, { height: 180, format: fmt.money, legend: true, endLabels: true, xFormat: (x) => `wk ${x}`, tipTitle: (x) => `Week ${x}`, emptyText: "Run the season to see receipts" });
-    const wal = card("Share of wallet", { sub: "each segment's season budget: where it went, net of refunds" });
+    const wal = card("Share of wallet", { sub: "spending this run, net of refunds, alongside current wallet balances" });
     this.wallet = new BarChart(wal.body, { height: 180, horizontal: true, stacked: true, labelWidth: 112, format: fmt.money, tipFormat: fmt.money, legend: true });
     bottom.append(rev.root, spc.root, hr.root, wal.root);
     const ch = card("Online and returns, by brand", { sub: "this season · a refund comes off on the day of the return", cls: "span-all" });
@@ -136,7 +136,7 @@ export class StrategyTab {
     this.#updateForecast(r.forecast);
     this.wallet.update({ categories: r.wallet.map((w) => w.segment), series: [
       ...order.map((b) => ({ name: b.name, colour: brandVar(b.index), values: r.wallet.map((w) => w.spend[b.index - 1]) })),
-      { name: "Not spent yet", colour: "var(--surface-3)", values: r.wallet.map((w) => Math.max(0, w.budget - w.spend.reduce((a, x) => a + x, 0))) },
+      { name: "Wallet balance", colour: "var(--surface-3)", values: r.wallet.map((w) => w.balance) },
     ] });
   }
 

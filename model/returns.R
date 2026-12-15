@@ -36,12 +36,11 @@
 # DC, unless it's one of the share too worn to sell again (the brand's
 # write-off rate), written off at cost.
 #
-# Returns the window would allow after the season's last day never happen
-# in the season: the season's figures end with it. The reports count what's
-# still returnable at the end.
+# Future returns are outstanding at the boundary. Only the period in
+# which a refund posts counts it in the daily totals.
 
 LEDGER_INT <- c("hh", "brand", "store", "day", "sku", "offer", "kind", "in_hand", "due", "reason", "fate", "ret_day", "ret_store")
-LEDGER_NUM <- c("full", "md", "off", "paid")
+LEDGER_NUM <- c("full", "md", "off", "paid", "cost")
 KIND_ONLINE <- 1L; KIND_UNTRIED <- 2L; KIND_TRIED <- 3L        # rows of RETURN_P
 FATE_RESTOCK <- 1L; FATE_WRITE_OFF <- 2L
 
@@ -56,7 +55,8 @@ window_cover <- function() 1 - exp(-RETURNS$window_days / RETURN_DAYS)
 # will come back then.
 init_ledger <- function() {
   cap <- 2000L * SEASON_DAYS
-  ledger <<- list(n = 0L, today = 1L,
+  ledger <<- list(n = 0L, today = 1L, prior=0L, last_id=0L, old_ids=integer(),
+                  sale_visit=integer(), sale_tier=integer(), until=integer(),
                   i = matrix(0L, cap, length(LEDGER_INT), dimnames = list(NULL, LEDGER_INT)),
                   m = matrix(0, cap, length(LEDGER_NUM), dimnames = list(NULL, LEDGER_NUM)),
                   due = vector("list", SEASON_DAYS))
@@ -77,7 +77,9 @@ ledger_add <- function(hh, brand, store, sku, full, md, off, paid, offer, kind, 
   rows <- n + seq_len(k)
   int <- function(x) rep_len(as.integer(x), k)
   ledger$i[rows, ] <<- cbind(int(hh), int(brand), int(store), int(day), int(sku), int(offer), int(kind), int(in_hand), 0L, 0L, 0L, 0L, 0L)
-  ledger$m[rows, ] <<- cbind(rep_len(full, k), rep_len(md, k), rep_len(off, k), rep_len(paid, k))
+  ledger$m[rows, ] <<- cbind(rep_len(full, k), rep_len(md, k), rep_len(off, k), rep_len(paid, k),
+                            PROD_COST[cbind(int(brand), product_of(sku))])
+  ledger$until[rows] <<- int(in_hand) + RETURNS$window_days[int(brand)]
   ledger$n <<- n + k
   rows
 }
@@ -87,8 +89,8 @@ ledger_add <- function(hh, brand, store, sku, full, md, off, paid, offer, kind, 
 ledger_view <- function(rows = seq_len(ledger$n)) {
   I <- ledger$i[rows, , drop = FALSE]; M <- ledger$m[rows, , drop = FALSE]
   out <- c(lapply(setNames(LEDGER_INT, LEDGER_INT), function(f) unname(I[, f])), lapply(setNames(LEDGER_NUM, LEDGER_NUM), function(f) unname(M[, f])))
+  out$until <- ledger$until[rows]
   out$product <- product_of(out$sku)
-  out$cost <- PROD_COST[cbind(out$brand, out$product)]
   out$returned <- out$ret_day > 0L
   out$refund <- out$paid * out$returned
   out$online <- out$store == 0L
@@ -176,7 +178,7 @@ book_returns <- function(lines, store) {
   ledger$i[lines, "ret_store"] <<- as.integer(rep_len(store, length(lines)))
   b <- I[, "brand"]; sku <- I[, "sku"]
   paid <- ledger$m[lines, "paid"]
-  cost <- PROD_COST[cbind(b, product_of(sku))]
+  cost <- ledger$m[lines, "cost"]
   outlet <- ifelse_int(I[, "store"] == 0L, N_STORES + b, I[, "store"])
   back <- I[, "fate"] == FATE_RESTOCK
   to <- rep_len(store, length(lines))
@@ -189,6 +191,12 @@ book_returns <- function(lines, store) {
     add_units("restocked_dc", b[back & to == 0L], sku[back & to == 0L], 1)
   }
   if (any(!back)) add_units("written_off", b[!back], sku[!back], 1)
+  # Cumulative amount for the product lifecycle. Closed lines can then
+  # leave the checkpoint without losing the value already refunded.
+  product_key <- b + (product_of(sku)-1L)*N_BRANDS
+  sum_paid <- rowsum(paid,product_key)
+  keys <- as.integer(rownames(sum_paid))
+  stock$refund_value[keys] <<- stock$refund_value[keys] + sum_paid[,1]
   today$refunds <<- today$refunds + bin_sum(outlet, paid, N_OUTLETS)
   today$ret_units <<- today$ret_units + tabulate(outlet, N_OUTLETS)
   today$ret_back_cost <<- today$ret_back_cost + bin_sum(outlet[back], cost[back], N_OUTLETS)
@@ -223,8 +231,7 @@ refunds_today <- function(returned = today$returned) {
 # returns), 4 back in stock, 5 written off.
 LINE_STATES <- c("on the way to a shopper", "with a shopper, returnable", "kept", "returned, back in stock", "returned, written off")
 line_states <- function(L, now = day) {
-  window <- RETURNS$window_days[L$brand]
-  s <- ifelse_int(L$in_hand > now, 1L, ifelse_int(window > 0 & now <= L$in_hand + window, 2L, 3L))
+  s <- ifelse_int(L$in_hand > now, 1L, ifelse_int(L$until > L$in_hand & now <= L$until, 2L, 3L))
   s[L$returned] <- ifelse_int(L$fate[L$returned] == FATE_RESTOCK, 4L, 5L)
   s
 }
@@ -233,16 +240,15 @@ line_states <- function(L, now = day) {
 # household orders from a brand at most once a day), for the ledger's
 # lines L.
 delivery_paid <- function(L) {
-  on <- L$online
+  on <- L$online & L$day > 0L
   if (!any(on)) return(numeric(N_BRANDS))
   first <- !duplicated(cbind(L$hh[on], L$day[on]))
   b <- L$brand[on][first]
   tabulate(b, N_BRANDS) * ONLINE$delivery_charge
 }
 
-# One household's ledger: every item it has bought this season, what it
-# paid and what came off, and whether it went back, and its totals by
-# brand: gross spend, refunds, net spend, and delivery charges paid.
+# Include prior sales for context, but only new purchases and refunds
+# actually posted this period contribute to the household totals.
 household_ledger <- function(h) {
   rows <- which(ledger$i[seq_len(ledger$n), "hh"] == h)
   L <- ledger_view(rows)
@@ -250,20 +256,22 @@ household_ledger <- function(h) {
   state <- line_states(L)
   where <- function(s) if (s > 0L) STORES$name[s] else "by post"
   lines <- lapply(rev(seq_along(rows)), function(j) list(
-    day = L$day[j], brand = L$brand[j], online = L$online[j], store = if (L$online[j]) "online" else STORES$name[L$store[j]],
+    day = series_day(L$day[j]), carried = L$day[j] <= 0L, brand = L$brand[j], online = L$online[j], store = if (L$online[j]) "online" else STORES$name[L$store[j]],
     item = sku_text(L$sku[j], L$brand[j]), full = full[j], markdown = md[j], promotion = promo[j], coupon = coupon[j], paid = L$paid[j],
-    offer = if (L$offer[j] > 0L) OFFERS$name[L$offer[j]] else NULL, delivered = if (L$online[j]) L$in_hand[j] else NULL,
+    offer = if (L$offer[j] > 0L) OFFERS$name[L$offer[j]] else NULL, delivered = if (L$online[j]) series_day(L$in_hand[j]) else NULL,
     state = LINE_STATES[state[j]], returned = L$returned[j],
-    ret_day = if (L$returned[j]) L$ret_day[j] else NULL, ret_where = if (L$returned[j]) where(L$ret_store[j]) else NULL,
+    ret_day = if (L$returned[j]) series_day(L$ret_day[j]) else NULL, ret_where = if (L$returned[j]) where(L$ret_store[j]) else NULL,
     reason = if (L$returned[j]) RETURN_REASONS[L$reason[j]] else NULL, refund = L$refund[j],
     back_in_stock = if (L$returned[j]) L$fate[j] == FATE_RESTOCK else NULL))
   delivery <- delivery_paid(L)
-  bs <- sort(unique(c(L$brand, which(delivery > 0))))
+  current <- L$day > 0L
+  bs <- sort(unique(L$brand[current | L$returned]))
   totals <- lapply(bs, function(b) {
     k <- L$brand == b
-    list(brand = b, items = sum(k), returned = sum(k & L$returned), gross = sum(L$paid[k]), refunds = sum(L$refund[k]),
-         net = sum(L$paid[k]) - sum(L$refund[k]), delivery = delivery[b])
+    gross <- sum(L$paid[k & current])
+    list(brand = b, items = sum(k & current), returned = sum(k & L$returned), gross = gross, refunds = sum(L$refund[k]),
+         net = gross - sum(L$refund[k]), delivery = delivery[b])
   })
   list(lines = lines, totals = totals,
-       gross = sum(L$paid), refunds = sum(L$refund), net = sum(L$paid) - sum(L$refund), delivery = sum(delivery))
+       gross = sum(L$paid[current]), refunds = sum(L$refund), net = sum(L$paid[current]) - sum(L$refund), delivery = sum(delivery))
 }

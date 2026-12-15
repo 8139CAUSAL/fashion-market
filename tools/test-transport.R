@@ -42,6 +42,7 @@ run_days <- function(n) {
                      lines = if (ledger$n > lines0) seq.int(lines0 + 1L, ledger$n) else integer(), refunds = rf)
     finish_day()
     out[[i]]$budget1 <- mk$budget_left; out[[i]]$spend1 <- mk$spend
+    out[[i]]$next_day <- !season_over
     if (season_over) break
   }
   out
@@ -349,15 +350,20 @@ check(wd$og$n > 0 && all(wd$og$mode == MODE_WALK) && wd$pk$n == 0L && !any(m[, "
 
 cat("Accounting\n")
 install_world(Wm, root, seed = 11); days <- run_days(3)
-# 24. Budgets: each household's budget falls by exactly what it paid (and rises by its refunds), however many stores.
+# 24. finish_day also opens the next morning unless the run has ended.
+wallet_after <- function(D, spent, back, h=seq_len(mk$hh$n)) {
+  p <- mk$hh
+  deposit <- D$next_day & (D$day + p$pay_phase[h]) %% p$pay_period[h] == 0L
+  pmin(p$wallet_cap[h], D$budget0[h] - spent + back + deposit * p$wallet_ref[h])
+}
 bud_ok <- all(vapply(days, function(D) {
   paid <- D$d$outcome == 1L
   spent <- bin_sum(D$d$hh[paid], D$d$sales[paid] + D$d$delivery[paid], mk$hh$n)
   back <- bin_sum(D$refunds$hh, D$refunds$refund, mk$hh$n)
-  max(abs((D$budget0 - D$budget1) - (spent - back))) < 1e-6
+  max(abs(D$budget1 - wallet_after(D, spent, back))) < 1e-6
 }, TRUE))
 multi_hh <- sum(vapply(days, function(D) { p <- D$d$hh[D$d$outcome == 1L]; sum(tabulate(p, mk$hh$n) >= 2) }, 0))
-check(bud_ok && multi_hh > 0, sprintf("24. every household's budget comes down by exactly what it paid that day, less its refunds, including the %d that paid at two stores or more in a day", multi_hh))
+check(bud_ok && multi_hh > 0, sprintf("24. every wallet reconciles purchases, refunds, payday deposits and the cap, including the %d that paid at two stores or more in a day", multi_hh))
 
 # 25 and 26. Sales, stock and the ledger, store by store and brand by brand.
 L <- ledger_view()
@@ -558,7 +564,7 @@ e2e <- function(D, o, venue) {
   paid_by_store <- bin_sum(Ld$store[mine], Ld$paid[mine], N_STORES)
   visit_paid <- bin_sum(D$d$store[v], D$d$sales[v] * (D$d$outcome[v] == 1L), N_STORES)
   money <- max(abs(paid_by_store - visit_paid)) < 1e-6 &&
-    abs((D$budget0[h] - D$budget1[h]) - (sum(D$d$sales[D$d$hh == h & D$d$outcome == 1L] + D$d$delivery[D$d$hh == h & D$d$outcome == 1L]) - sum(D$refunds$refund[D$refunds$hh == h]))) < 1e-6
+    abs(D$budget1[h] - wallet_after(D, sum(paid_by_store), sum(D$refunds$refund[D$refunds$hh == h]), h)) < 1e-6
   # Stock: each unit it bought left that store's stock.
   stock <- all((D$sold1 - D$sold0)[cbind(Ld$store[mine], Ld$sku[mine])] >= 1)
   list(ok = chain && shape && visits_match && routes && parking && money && stock, chain = chain, shape = shape, visits = visits_match, routes = routes,

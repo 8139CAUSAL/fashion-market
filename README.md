@@ -1,90 +1,113 @@
 # Fashion Market
 
-**A season of fashion retail, simulated one shopper at a time, in your browser.**
+[**Open the simulator**](https://8139causal.github.io/fashion-market/) · [GitHub repository](https://github.com/8139CAUSAL/fashion-market) · [CLI and export guide](docs/fm.md)
 
-Test staffing, size allocation, replenishment, markdowns, promotions,
-offers, online stores and return policies against a market you build, and
-see what each is worth in net sales, margin and share.
+Fashion Market is an agent-based retail simulator. Build a city, set up competing
+fashion brands and follow shoppers from their first ad exposure to checkout
+and returns. Use it to ask questions such as whether a deeper markdown clears
+stock at a profit or whether a coupon brings in extra sales.
 
-**[Open the app](https://8139causal.github.io/fashion-market/)** · no
-install, no account, no server · [What it answers](#what-it-answers) ·
-[Quick start](#quick-start) · [How it works](#how-it-works) ·
-[Run it locally](#run-it-locally) · [Headless CLI and data exports](docs/fm.md)
+The default world runs for **91 days** with **24,000 households**, five brands,
+19 physical stores and four online stores. All data is simulated. The settings
+are illustrative, so results describe the world you built.
 
-![The Market tab in week 8: 24,000 households, each coloured by the brand it last bought from, and shoppers driving to the stores](screenshots/market.png)
-
-Every day, each household decides whether to shop, which store to visit and
-what to take off the rack. In the store, shoppers walk the floor, look for
-their size, queue for fitting rooms and pay at staffed tills. Every number
-on every report is a sum of those decisions, so any KPI can be followed down
-to the shoppers behind it, and any shopper can be opened to see why they did
-what they did.
-
-- **Design the market.** You set the brands, their ranges and calendars,
-  the shoppers, the city map (homes, roads, water, parking, malls) and every
-  store's floor plan, drawn tile by tile on the Setup tab.
-- **Watch it run.** Cars drive the streets, shoppers walk to the stores and
-  through them, and cashiers and assistants serve them, on a 2D plan or in
-  a 3D city and store you can turn and zoom.
-- **Open any decision.** Click a shopper to see their basket, their loyalty
-  and the reasoning behind each choice, with the numbers that decided it.
-- **Follow behaviour to the results.** Sales, margin, share, conversion,
-  queues and staff costs are totals of those visits, by store, brand, area
-  and day.
-- **Compare strategies fairly.** The same world and seed always give the
-  same season, so two runs differ only by what you changed.
-
-![The default city in 3D in week 8 at its Overview, under the camera presets and with the compass in the corner: households coloured by the brand they last bought from, the stores, and cars on the streets](screenshots/market-3d.png)
-
-*The same market in 3D: the world drawn on the Setup tab, with every store,
-household, car and walker where the simulation has them.*
-
-The model is R, running in the page through
-[webR](https://docs.r-wasm.org/webr/) and
-[NetLogoR](https://cran.r-project.org/package=NetLogoR). The **R code**
-button shows the files that are running, and the world they run in.
-
----
-
-## What it answers
-
-| Decision | The question | Change on Setup | Read on |
-|---|---|---|---|
-| Staffing | How many cashiers and assistants does a Saturday afternoon need? What do too few cost in walk-outs, and too many in wages? | a store's staffing, scan and try-on times, queue limits | Store, Funnel, Scorecard |
-| Size allocation | How much revenue is lost because the shopper's size isn't on the rack, and how much does allocating by each store's own size mix win back? | size allocation (flat or learned), the season's buy, lead time | Assortment, Funnel |
-| Replenishment | Weekly or twice a week? Top up to cover, or replace what sold? What does each cost in deliveries and leftover stock, against what it wins in sizes found? | replenishment entries on the calendar, opening allocation, lead time, logistics fees, salvage value | Assortment, Scorecard |
-| Markdowns | When to mark down, how deep, and everything or only what's behind plan? Should promotions also come off marked-down prices? | markdown entries on the calendar, sell-through target, price rules | Assortment, Scorecard |
-| Promotions and price | A category or the whole range? Members or everyone? One area or the whole market? Whose share does it take, and what does it do to margin? | promotions on the calendar, a brand's price change and marketing | Market, Strategy, Scorecard |
-| Offers and loyalty | What did a coupon add, against the households held out, net of what came back? When it's also good at a sister brand, where does the extra spend go? Who kept their tier, who moved up, who dropped? | offers on the calendar (audience, holdout, tiers and areas reached, where it's good); each tier's starting share and qualifying spend | Offers |
-| Online store and returns | Does an online store win new spend, or take it from our own stores? What do delivery days and a delivery charge do to it? Does a longer return window win more than it costs in refunds, write-offs and cashier time? | a brand's online store (on or off, delivery days, delivery charge, picking and packing, shipping, its plan), its return window and return postage; each segment's taste for shopping online and tendency to return | Market, Strategy, Funnel, Assortment, Scorecard |
-| Competition | What do a rival's prices, categories and launch dates do to us? | a brand's range: products, prices, costs, the day each lands | Market, Strategy, Assortment |
-| Store network | Where should the next store go? Which households have no store in reach? | where stores stand on the map, its areas, each segment's travel radius | Setup (Macro world) |
-| Floor plan | What does a different layout do to queues, walks and sales? | a layout (Micro world) | Store, Scorecard |
-| Conversion | Where are shoppers lost between walking in and paying, and why? | nothing: filter by brand, area, store and period | Funnel |
-| Seasonal demand | What does a spike day, or a suppressed week, do to sales, stock and share? What will the rest of the season sell? | demand events on the season's calendar: solid days, or a ramp up to a day | Strategy (the forecast), Market, Scorecard |
-
----
+![Market view showing households, stores and shoppers travelling across the city](screenshots/market.png)
 
 ## Quick start
 
-1. **[Open the app](https://8139causal.github.io/fashion-market/).** The
-   first visit downloads about 17 MB (R and the NetLogoR library), which the
-   browser then caches. It opens on the default world: five brands in four
-   families running 19 stores and four online stores across a city of four
-   areas and 24,000 households, over a 13-week season with two demand
-   events: spikes on days 3 and 23, and a slump into day 90.
-2. **Press Go.** The speed menu sets how fast store time runs. The watch
-   speeds, *Real time (1×)*, *30×*, *120×*, *600×* (the default) and
-   *3,600× real time*, draw everyone moving: cars and walkers on the map,
-   shoppers and staff on a store's floor. *Fastest: a day per tick* runs a
-   whole market day per tick without drawing anyone moving: the map shows
-   each store's visits that day as a halo instead, and the Store tab says
-   the floor isn't drawn at that speed. To watch agents, in 2D or 3D, pick
-   a watch speed.
-3. **Click any store** on the map to watch its floor (at *Fastest*, this
-   switches back to the last watch speed), then **click a shopper** to see
-   their basket, their loyalty and their thoughts.
-4. **See the market in 3D.** Over the Market tab's map, switch **2D** to
+1. [Open Fashion Market](https://8139causal.github.io/fashion-market/). The browser loads R and the model on the first visit. No account or installation is required.
+2. Press **Go** to run the default world. Choose a watch speed to see shoppers move, or **Fastest: a day per tick** to run whole days.
+3. In **Market**, select a home to see the household’s income, wallet, loyalty and purchases. Select a store to watch its floor in 2D or 3D. Click a shopper to inspect their basket and decisions.
+4. Open **Scorecard** to see sales, refunds, costs and contribution. Use **Funnel** to find where shoppers left without buying.
+5. To try a different plan, open **Setup**. Settings marked *live* act immediately. The **Setup** button starts a fresh run from the draft. If validation fails, the previous run remains available.
+
+[Explore the tabs](#the-tour) · [Build a market](#build-your-market) · [How the model works](#how-it-works) · [Run locally](#run-it-locally) · [Tests](#tests)
+
+## Save a world or continue a run
+
+| Goal | What to use |
+| --- | --- |
+| Share the market or replay a fresh scenario | **Setup → Export world** saves the settings and calendar as JSON. Import the file and press **Setup** to start fresh. |
+| Keep the economy running | After the final day, choose **Exports → Save checkpoint**. Keep the `.fmstate` file and its matching world JSON. |
+| Start the next period | In **Setup → Continue a previous run**, select the checkpoint, edit the next plan and click **Continue from checkpoint**. Press **Go**. |
+| Compare two strategies | Start both branches from the same checkpoint. For later periods, continue each branch from its own latest checkpoint. |
+
+Each new plan starts on local day 1. The series clock keeps advancing. For
+example, after a 91-day run, the first day of the next plan is series day 92.
+Households keep their identities, balances, pay schedules, loyalty history
+and ad memory. Existing stock, markdowns, shipments, valid coupons and
+pending returns carry forward. A continuation also restores the random stream.
+
+Keep the map, population, ordered entity IDs and advertising mode compatible.
+Plan the initial inventory for the series. Continuing does not buy another
+opening allocation or resend an offer with the same brand and offer ID.
+[See compatibility rules and examples](docs/fm.md#continue-a-series).
+
+## Export data
+
+Use **Exports** in the browser header. Save downloads before reloading the
+page or starting another run. The CLI writes the same tables to a run directory.
+
+| CLI file | What one row represents | Browser availability |
+| --- | --- | --- |
+| `calendar.csv` | One scheduled item on an active day | After Setup |
+| `export.csv` | One brand on one day, including sales, returns and costs. The default world has 35 columns. | After a day closes, under **Export daily results (CSV)** |
+| `stores.csv` | One physical store or enabled online outlet on one day | After a day closes |
+| `transactions.csv` | One shopping visit, including unpaid visits, or one refunded unit linked to its original sale | After a day closes |
+| `exposures.csv` | One household contact with its channel, journey and conversion outcome | At run end |
+
+**For customer journeys**, select **Setup → Marketing → Household ads** before
+starting the series. This mode simulates paid contacts for individual
+households, including people who never shop. The default **Shared pressure**
+mode records individual offer sends only. Changing the ad mode changes the
+simulation. Choosing which files to export leaves the simulation unchanged.
+
+Journeys close at the first subsequent purchase from the issuing brand or
+at the end of the run. Conversion labels apply to that run. The
+[attribution guide](docs/fm.md#build-attribution-paths) explains how to order
+contacts and connect them to purchases across periods.
+
+## Run from the command line
+
+With the [native R dependencies](#tests) installed, run these commands from
+the repository root on macOS or Linux.
+
+```sh
+bin/fm check worlds/default.world.json
+bin/fm run worlds/default.world.json --out runs/first --seed 101 \
+  --ad-mode discrete --stores --customers --exposures
+bin/fm run runs/first/world.json --resume runs/first --out runs/second \
+  --stores --customers --exposures
+```
+
+Each completed run saves the resolved `world.json`, `checkpoint.fmstate`,
+a manifest with file hashes and the requested CSVs. Pass an edited world
+file to the second `run` command to change the next period’s plan. See
+[batch and stitch](docs/fm.md#batch-and-stitch) for dependent runs and
+[paired replays](docs/fm.md#paired-replays) for branching experiments.
+
+## What it answers
+
+| Question | Change in Setup | Where to look |
+| --- | --- | --- |
+| Does a weekend promotion earn more than it costs? | **Range and calendar** → promotion dates, products and discount | Scorecard, Assortment |
+| Did a coupon bring in additional sales? | **Offers** → audience, holdout, expiry and eligible brands | Offers |
+| Which paid contacts precede purchases? | **Marketing** → household ads, daily budgets and flights | Exposures and transactions |
+| How do paydays or seasonal demand affect shopping? | **Shoppers** → pay cycles and wallet caps, **Season** → lifts and demand events | Market, Strategy |
+| Which sizes sell out, and when should stores reorder? | **Brands** → stock rules, **Range and calendar** → replenishment | Assortment, Funnel |
+| Would more cashiers or a new floor plan reduce walkouts? | **Micro world** → floor plan, **Brands** → staffing | Store, Funnel, Scorecard |
+| How far will shoppers travel to a new store? | **Macro world** → stores, roads, parking and areas | Map preview, Market |
+
+The browser runs the R model through [webR](https://docs.r-wasm.org/webr/)
+and [NetLogoR](https://cran.r-project.org/package=NetLogoR). Use **R code**
+to inspect the model and installed world.
+
+<details>
+<summary>Explore the city and store in 3D</summary>
+
+![The same market in 3D, with homes, shops and shoppers on the road](screenshots/market-3d.png)
+
+1. **See the market in 3D.** Over the Market tab's map, switch **2D** to
    **3D**. Drag to turn the city, right-drag (or Shift-drag) to move across
    it, and scroll to zoom; with the view selected, the arrow keys move it.
    On a touch screen, one finger turns it and two move and zoom it.
@@ -96,7 +119,7 @@ button shows the files that are running, and the world they run in.
    point.
    The first switch to 3D downloads the 3D library (about 500 kB); a
    browser without WebGL stays in 2D.
-5. **See a store in 3D.** On the Store tab, the same switch over the floor
+2. **See a store in 3D.** On the Store tab, the same switch over the floor
    shows the store in 3D, as the floor or its heat map (the Flow view has
    no 3D). Click a shopper or a cashier or assistant to open them in the
    inspector, as in 2D; hover over one to see what they're doing.
@@ -105,17 +128,8 @@ button shows the files that are running, and the world they run in.
    and the tills, and **Follow camera** in a shopper's inspector keeps the
    camera with them as they move: round them (**Orbit**), behind them
    (**Chase**) or ahead of them looking back (**Front**).
-6. **Draw your world** (in the header): paint the map's homes, roads and
-   water with a brush, start from another geography, place stores, draw
-   their floors. The model previews every stroke: households placed,
-   stores in reach, problems on the floor where they are.
-7. **Change something.** Settings marked *live* act at once, even
-   mid-season. Anything that changes the world waits for **Setup**, which
-   counts the changes waiting. Setup checks the world first; if anything is
-   wrong, it lists every problem where it is, and the season carries on in
-   the world set up before.
-8. **Export world** saves the whole market as one JSON file, to share or
-   import later with **Import from file…**.
+
+</details>
 
 ---
 
@@ -123,24 +137,16 @@ button shows the files that are running, and the world they run in.
 
 ### Market
 
-The whole market at once (the screenshot at the top): households coloured by the brand they last
-bought from (or by segment, offer held, or area), stores in their brand's
-colour, the parking lots and garages, the malls' corridors, and everyone
-outdoors: cars driving the road network, shoppers walking (from their car,
-from home, from store to store, along a mall's corridors) and cars parked
-(online stores aren't on the map). Below the charts, **Getting about**
-counts the day's outings (by car and on foot, and how they ended), the
-households in stores, the store visits (each outing's destination, and
-those walked on to from another store), the purchases, and each parking
-facility's spaces, cars in it now, the most at once and the cars that found
-it full. Beside the map, the promotions running today,
-brand by brand; each brand's calendar sets them (Setup → Range and
-calendar). Below, each brand's share of net sales, its net revenue split
-into its stores and online, and weekly net revenue. Click a home to see that
-household's latent preference (its tier with each brand, the stores and
-online stores in its reach, the offers it holds) and its ledger: every item
-it has bought this season, where and for how much, and what it returned,
-with gross, refunds and net by brand.
+The map shows stores, households and trips across the city. Colour homes by
+the last brand purchased, segment, offer or area. **Getting about** shows
+how shoppers travelled, where they parked, which stores they visited and
+how their outings ended. The sales charts show each brand’s market share
+and net revenue split between stores and online.
+
+Select a home to inspect income class, pay frequency, wallet balance and
+loyalty by brand. The ledger shows purchases and refunds for this run.
+Earlier purchases with open obligations appear for context, with their
+original series days.
 
 **2D or 3D.** The switch over the map turns the same market into a 3D city
 you can turn and zoom, from the whole map down to one street: it
@@ -273,16 +279,15 @@ comes to. It starts once three weeks have run.
 
 ![The Offers tab: a loyalty mailer measured against its holdout, day by day, and every offer's lift](screenshots/offers.png)
 
-Every offer measured against a random holdout: spend per household sent
-against held out, day by day; each offer's lift with its 95% interval, its
-extra sales, and its extra margin after the cost of sending; the extra spend
-by tier; and where it came from (the brand, the other brands its coupon is
-good at, its sister brands, its competitors, and the net for our family).
-Every figure is net of returns: an item bought during the offer and returned
-later, even after the offer has ended, comes off its spend and its margin
-(the cost of goods comes back too, less the share written off). Below, the
-loyalty tiers: who kept theirs, who moved up, and who hasn't re-qualified
-yet.
+Compare the households sent a coupon with the randomly held-out group.
+The report shows net spend per household, lift, uncertainty, additional
+sales and margin after sending costs. Break down the results by tier or
+brand to see where spending shifted. A return posted during the run can
+change an earlier purchase’s contribution.
+
+In a continuation, valid coupons keep their original audiences and
+eligibility. The report measures purchases in the current run. The loyalty
+table compares initial tiers with the tiers earned from rolling net spend.
 
 ### Assortment
 
@@ -302,29 +307,17 @@ refunds.
 
 ![The Scorecard tab: visits satisfied and not, and why, online visits, returns, time in store, staff utilisation and size fill rate](screenshots/scorecard.png)
 
-Satisfied and unsatisfied visits and why, online visits and why they didn't
-order, returns, time in store, staff utilisation (the tills' time on returns
-apart), the size fill rate, each brand's path from full-price value to
-contribution (markdowns and promotions, refunds, cost of goods net of
-returns, returns written off at cost, staff, marketing, offers, logistics,
-online picking, packing and shipping, delivery charges, return postage, and
-stock written down at the season's end), and a CSV export of the daily
-results: gross sales, returns (units and value), net sales, each split by
-channel, and every cost.
+Review visits, lost orders, returns, staff utilisation and size availability.
+The contribution breakdown follows merchandise from full price through
+discounts, refunds, cost of goods, staffing, marketing and fulfilment.
+The scorecard values remaining stock at salvage value at each close.
+If you combine periods, apply that writedown only at the final close.
+The daily brand CSV excludes the writedown.
 
-After \`marketing\`, the CSV records each channel's charged spend as
-\`spend_<channel id>\` and its pressure on the average household as
-\`pressure_<channel id>\` (0 to 1, to four decimal places). The channel
-definitions, segment responses and each brand's plan are in the exported
-world JSON.
-
-**Exports** in the header opens the Scorecard's CSV downloads. The calendar
-is available at Setup. After a day closes, you can download brand results,
-store totals and customer transactions. At season end, `exposures.csv`
-includes offer sends and their conversion outcomes. For individual paid
-contacts, choose **Setup → Marketing → Household ads** before starting the
-season. This changes how ads affect shopping. Download your results before
-another Setup or reload. See the [export definitions](docs/fm.md#read-the-exports).
+The **Exports** button opens the downloads. Each configured paid channel
+has `spend_<channel id>` and `pressure_<channel id>` columns in the daily
+brand file. Use [the export definitions](docs/fm.md#read-the-exports)
+for the customer, store, calendar and exposure files.
 
 ### Funnel
 
@@ -342,11 +335,12 @@ stages.
 
 ## Build your market
 
-Everything is set on the **Setup** tab, set out as three stages: **Draw
-your world** (the Macro and Micro world), **Define your market** (Shoppers,
-Brands, Range and calendar, Offers) and **Run the simulation** (Season, and
-Check and run). Every section is one click away at any time, and none has
-to be finished first. **Draw your world**, in the header, opens the map.
+The **Setup** tab groups the controls into three stages. You can open
+them in any order.
+
+- **Draw your world** contains Macro world and Micro world.
+- **Define your market** contains Shoppers, Brands, Range and calendar, Offers and Marketing.
+- **Run the simulation** contains Season and Check and run.
 
 ### Draw your world
 
@@ -381,8 +375,7 @@ ramp from sparse to dense, with how many households a tile of each density
 holds). A street painted over water is a bridge, a footpath a footbridge. Stores are pins in their
 brand's colour, apart from the shops tiles under them. Areas are painted on
 their own layer: a new one comes with the large brush, its name shows on
-the map, and the households, budget and segment and size mix of whoever
-lives on it are set beside the map. Under the map, three chips tell the
+the map, and its income settings, segment mix and size mix appear beside the map. Under the map, three chips tell the
 **draft** (what's drawn, kept in the browser), the model's **preview** of
 it (households placed, stores in reach, households with none) and the
 **installed** world (what Go runs, until Setup) apart.
@@ -409,12 +402,12 @@ hold nothing.
 
 ### Every section
 
-The seven sections that set the world and the market:
+Use these controls to edit the draft before starting or continuing a run.
 
 - **Brands.** Families (exactly one is ours) and their brands, each with its
   price change, staffing, stock rules, plan by category, and
   loyalty tiers: the share of households that starts in each, and the
-  season's spend that earns it. Each brand may run an online store
+  trailing 91-day net spend that earns it. Each brand may run an online store
   (off unless switched on): its delivery days, the delivery charge to the
   shopper, picking and packing and shipping per order, and how much it plans
   to sell (as standard stores). Each has a return window in days (0: no
@@ -432,7 +425,9 @@ The seven sections that set the world and the market:
   travel, their taste for each category, for each brand and for shopping
   online, how often they return what they buy, their response to each
   marketing channel, and their hidden response to offers); the marketing
-  channels and their response curves; and the market-wide weights.
+  channels and their response curves, and the market-wide weights. Each
+  segment also sets the income multiplier, weekly pay share, apparel share
+  and wallet cap.
 - **Marketing.** Each brand's base spend on every channel, every day, and
   its flights: dated changes that add spend or multiply it, on chosen
   weekdays and areas, in full or building up. The preview shows the model's
@@ -440,7 +435,9 @@ The seven sections that set the world and the market:
   channels and each segment's response to them are set under Shoppers.
 - **Offers.** Each brand's named coupons: days, discount, cost to send, the
   share of households reached that it's sent to and the share of those held
-  out, the tiers and areas it reaches, and the brands where it's good.
+  out, the tiers and areas it reaches, and the brands where it is valid.
+  A new send within a series needs a new **Offer ID**. Renaming an offer
+  leaves its ID unchanged.
 - **Macro world.** The city, painted in tiles: streets, highways, bridges,
   footpaths, water, woodland, buildings, parks, plazas, and homes by
   density; named areas with their household make-up; the **parking and
@@ -464,8 +461,10 @@ The seven sections that set the world and the market:
   floor area, fitting rooms, tills, rack space against a standard store, and
   the longest walk from a door. A new store goes on the map from the Macro
   world's Stores layer. Layouts export and import one at a time.
-- **Season.** Its length in days, the seed, and its demand events: days
-  whose demand is lifted or suppressed. An event is solid (its strength on
+- **Season.** Set the length, seed and market-wide demand curve. Launch
+  adds 18% for the first two weeks of a series by default. Product drops
+  add up to 10% and clearance up to 12%. Set any lift to zero to disable
+  it. Dated demand events can also lift or suppress shopping. An event is solid (its strength on
   each of its days: days 3 and 23 at 1.3 take demand ×1.3) or a ramp (a
   walk in equal steps, over its ramp days, from where it starts to its
   strength on its day: day 90 at -2 over 7 days from -1.4 walks -1.4,
@@ -515,7 +514,7 @@ patches and turtles to R. In this model:
 
 Everything else runs on plain R vectors, updated in place, because webR
 updates a vector far faster than it runs NetLogoR's agent tables: the
-households' budgets, tiers and memories (beside copies of the turtles'
+households’ wallets, tiers and memories (beside copies of the turtles'
 variables, read with `of()`), the shoppers and staff moving on store floors
 minute by minute, stock, and the tallies. The routes are worked out on
 matrices read from the map's world (`model/grid.R`). Each store floor is
@@ -573,11 +572,15 @@ Older files are upgraded as they're read or imported, a version at a time:
 
 The macro world is a painted map of tiles, read into a NetLogoR world (see
 NetLogoR above). Households are placed on home tiles in proportion to their
-density, each taking a segment, a size and a budget from the area it lives
+density, each taking a segment, a size and an income level from the area it lives
 in (or the map's default make-up), the same way whatever the season's seed,
 so the map editor's preview shows the households Setup creates. Each
 household has a car or not, drawn from its segment's share of households
-with one. How they get about is the next section.
+with one. Area settings specify weekly income and the two thresholds for
+low, middle and high income. A household keeps its home, segment, size and
+income variation when a continuation changes the income level. It receives
+its apparel allowance every 7 or 14 days on a staggered schedule. Unspent
+cash carries over up to the segment's cap.
 
 </details>
 
@@ -647,9 +650,8 @@ the minutes of each part: driving (`drive_w`, 0.132 a minute in the
 default world), finding a space and getting out (`park_w`, 1.5 times that)
 and walking (`walk_w`, twice it), no walk longer than `max_walk_km` (2 km).
 The segment's radius bounds the route's length. A facility a household found full lately weighs on it
-as a bad visit does, fading the same way. None of these weights is
-calibrated to data: they are assumptions, set on the Shoppers tab
-(`docs/transport-design.md` says how each was chosen).
+as a bad visit does, fading the same way. These weights are illustrative
+assumptions. Adjust them in **Setup → Shoppers**.
 
 </details>
 
@@ -678,10 +680,12 @@ in the reports as the visits and purchases it wins or loses.
 1. Each household with a store in reach (or any online store) is in the
    market for clothes with a chance that depends on its segment, the
    weekday, the point in the season, the season's demand events (the day's
-   multiplier), how much budget is left, the promotions
+   multiplier), the wallet factor `sqrt(max(0, balance / allowance))`
+   using one pay period's apparel allowance, the promotions
    that reach it (by how much of each brand's range in the stores they
-   cover), each channel's marketing pressure times that segment's response,
-   and any offers it holds.
+   cover), advertising and any offers it holds. Shared pressure depends
+   on the household’s area and segment. Household ads use the household’s
+   actual contacts and decaying ad memory.
 2. A household in the market weighs every store in its reach, and every
    online store, against staying home, using a multinomial logit. A store's
    appeal is the sum of: the household's taste for the brand; what the brand
@@ -689,8 +693,8 @@ in the reports as the visits and purchases it wins or loses.
    brand selling none of them is never chosen); the pull of the household's
    loyalty tier with the brand; its price sensitivity (smaller, the more
    loyal it is) times the brand's price position, less what its promotions
-   take off; promotions and each marketing channel's pressure, times that
-   segment's response and the channel's store or online lean; the trip (its generalized cost, by
+   take off; promotions and advertising effects, including each channel’s
+   preference for stores or online; the trip (its generalized cost, by
    car via parking or on foot: see Getting about); memory of bad visits (no
    size, a queue walked out of); word of mouth (the buzz about the brand on
    the patch it lives on); the store's layout; the brand's return window;
@@ -713,11 +717,11 @@ in the reports as the visits and purchases it wins or loses.
    Once it has bought in as many categories as it came out for, or spent
    its budget, it goes home. Its budget, coupons and categories bought carry
    from one visit to the next.
-4. After closing, loyalty moves: what a household paid, less what it was
-   refunded, adds to its season's spend with the brand, and a household
-   whose spend reaches a higher tier moves up to it. It keeps its tier to
-   the season's end, even if a return takes its spend back below it; at the
-   season's end it stands where the season's net spend puts it.
+4. After closing, each brand updates loyalty from purchases less refunds
+   over the last 91 days. Preference and income determine the initial
+   ranking within the configured tier shares. That starting tier is a
+   floor through day 90. From day 91 the rolling total alone determines
+   the tier. A refund or an older purchase leaving the window can lower it.
 5. Word of mouth moves too. On each of its patches, the buzz about a brand
    follows how the shopping of the households living there went at the
    brand, in its stores and online: a purchase counts for it, and a visit
@@ -822,7 +826,7 @@ A markdown applies to every product it's on, or only those behind plan (sold
 through less than the brand's target times the share of their planned sales
 due by then, less some points, once they've been in the stores long enough
 to judge). It takes them to a depth off full price, or a step deeper, and
-holds to the season's end. The deeper markdown always wins, so a markdown
+persists across checkpoints. The deeper markdown always wins, so a markdown
 never raises a price, and a product marked down recently can be left to
 rest. Each markdown's day is recorded: how many products it
 took, and why it left the others.
@@ -838,7 +842,7 @@ there.
 <details>
 <summary><b>Stock and replenishment</b>: the season's buy, the DC, and every unit accounted for (<code>model/stock.R</code>)</summary>
 
-Each brand buys its season up front, from its plan (by category, shared
+At a fresh start each brand buys inventory from its plan (by category, shared
 among the category's products in the stores each week), and holds it at a
 distribution centre (DC). Each product lands in the stores on its own day,
 and each store then gets the brand's opening allocation (weeks of planned
@@ -853,7 +857,8 @@ a week earlier. Orders arrive after the lead time, split by size either flat
 
 Logistics are charged as stock leaves the DC: a fee for each unit, and a fee
 for each store delivery (one on each day stock arrives for a store). At the
-season's end, leftover stock is written down to its salvage value. Bargain
+end of a run, the scorecard estimates the writedown to salvage value.
+The checkpoint preserves the stock for the next plan. Bargain
 hunters come out in proportion to the share of products on the racks at half
 price or less. Every unit bought is accounted
 for: sold, on a rack, in a stockroom, being reshelved, on its way, or at the
@@ -907,15 +912,16 @@ except the brand's return write-off rate of them (10% in the default world),
 too worn or damaged to sell again and written off at cost.
 
 The refund is exactly what was paid for the item. A coupon used on it isn't
-given back. The refund goes back into the household's budget, and comes off
-its season's spend with the brand (net spend). Refunds are booked on the day
+given back. The refund credits the wallet up to its cap. The full amount
+reduces the household's rolling net spend with the brand. Refunds are booked on the day
 of the return, against the store or online store that made the sale, and
 each return is linked to its ledger line, so every report's net sales are
 gross sales less refunds, by day, store, brand and channel.
 
-**Returns after the season.** The season's figures end with its last day:
-returns the window would allow after it don't happen in the season, and
-aren't booked. The reports count the items still returnable at the end.
+**Returns across runs.** The checkpoint retains open return windows,
+pending deliveries and scheduled refunds. A return due in the next run
+posts then, against the original seller and sale. A failed trip can be
+retried while the original window is open.
 
 </details>
 
@@ -1091,7 +1097,12 @@ changed on the Setup tab, or a named constant with a comment in
 | | Chance an item is wanted back, at a tendency to return of 1, before the window | 30% bought online, 9% bought in a store untried, 4% tried on | `RETURN_P` in `model/params.R`, times each segment's tendency (Shoppers) |
 | | Returned items written off | 10% | Brands, Online store and returns |
 | | A cashier's time on a return | a minute, and half a minute an item | `REFUND_BASE_S`, `REFUND_ITEM_S` in `model/params.R` |
-| Demand | Demand events | ×1.3 on days 3 and 23; a slump into day 90 at -2, ramped over 7 days from -1.4 | Season |
+| Households | Weekly income thresholds | Middle income starts at $600 and high income at $1,500 | Macro world → Areas |
+| | Pay frequency | 50% weekly and 50% fortnightly, with staggered paydays | Shoppers |
+| | Apparel allowance and wallet cap | 5% of income per pay period, capped at three allowances | Shoppers |
+| Loyalty | Qualification | Net brand spend over 91 days, with initial tier protection through day 90 | Brands for tier thresholds |
+| Demand | Market-wide lifts | Launch 18% for two weeks, product drops up to 10%, clearance up to 12% | Season |
+| | Demand events | ×1.3 on days 3 and 23; a slump into day 90 at -2, ramped over 7 days from -1.4 | Season |
 | | Word of mouth | each evening, a fifth of each patch's buzz to its neighbours | `WOM_SPREAD` in `model/params.R` |
 
 **Contribution** leaves out rent and overheads.
@@ -1104,12 +1115,22 @@ last weeks.
 
 ### Performance
 
+Simulation speed depends on the population, stores, device and reports in
+view. Use day speed for long runs. Detailed household exposure files can
+be large, so try a short CLI run before scheduling a large batch.
+
+<details>
+<summary>Historical measurements and implementation notes</summary>
+
+These measurements predate the wallet and checkpoint changes. They describe
+earlier builds and should be treated as historical examples.
+
 Wall-clock times depend on the machine, the browser and what else is
 running, so each figure below says where it comes from. None is a
 benchmark the tests repeat, except the 3D views' figures, which
 `tools/test-browser-3d.mjs` prints each time it runs.
 
-**The default world, as most recently measured**, with the transport model
+**The default world in an earlier build**, with the transport model
 (Getting about) in place, on one machine: headless Chromium with webR
 0.6.0 served locally, and native R 4.3.3. Later changes to how outings and
 return trips are scheduled haven't been timed since.
@@ -1188,6 +1209,8 @@ generics, and dispatch costs more than the work, so the hot code uses
 `dim()`. Per-step overhead dominates in webR, so the step is a minute and
 only shoppers inside a store are scanned.
 
+</details>
+
 ---
 
 ## Run it locally
@@ -1203,38 +1226,38 @@ headers that let webR use its fastest channel.
 
 ### Publish it
 
-The app is static files. Everything of its own (scripts, the worker, styles,
-the model, worlds, layouts and the NetLogoR image) is loaded by a relative
-path, so it runs from any subpath, such as `username.github.io/repository/`;
-only webR comes from its CDN. Three.js, for the 3D views, is one of its own
-files (`vendor/three.js`). GitHub Pages can't send the COOP/COEP headers,
-so `coi-serviceworker.js`, the first script `index.html` loads, installs a
-service worker that adds them, and reloads the page once. `.nojekyll` makes
-Pages serve every file as it is.
+The [public app](https://8139causal.github.io/fashion-market/) is served
+from the [Fashion Market repository](https://github.com/8139CAUSAL/fashion-market).
+For local hosting, serve the repository root so relative URLs resolve.
+The app loads webR from its CDN and uses the bundled Three.js library for
+3D views. On GitHub Pages, `coi-serviceworker.js` adds the isolation
+headers and may reload the page once. Keep `.nojekyll` in the site root.
 
 ### Tests
 
-```bash
-Rscript tools/test-fashion.R          # 14 season days and 3 watched days
-Rscript tools/test-fashion.R 91 5     # a whole season
+The native CLI and simulator tests use R, `jsonlite` and NetLogoR 1.0.6.
+The CLI also uses `digest` for file hashes and `data.table` for detail
+exports. With the NetLogoR source archive in the repository root, install
+the dependencies and the same lightweight shims used by the browser.
+
+```sh
+mkdir -p tools/.cache/rlib
+Rscript -e 'install.packages(c("jsonlite", "digest", "data.table"), lib="tools/.cache/rlib", repos="https://cloud.r-project.org")'
+for p in terra quickPlot SpaDES.tools; do
+  R CMD INSTALL -l tools/.cache/rlib "tools/shims/$p"
+done
+R CMD INSTALL -l tools/.cache/rlib NetLogoR_1.0.6.tar.gz
 ```
 
-For the [native CLI](docs/fm.md), run `Rscript tools/test-fm.R`. Add
-`--full` to reconcile the default 91-day season as well. The CLI uses
-`digest` for SHA-256 and `data.table` to stream optional detail files.
-
-The test runs the model headless in local R and checks its accounting (every
-visit ends in one outcome, every unit is accounted for every day, sales equal
-receipts), its determinism (the same seed gives identical days at season
-pace and at watch pace), and every rule a world can break. It needs R with
-`jsonlite`, and NetLogoR 1.0.6 installed into `tools/.cache/rlib` against the
-shims in `tools/shims/` (the stand-ins for `terra`, `quickPlot` and
-`SpaDES.tools` that the browser's library uses too):
-
-```bash
-for p in terra quickPlot SpaDES.tools; do R CMD INSTALL -l tools/.cache/rlib tools/shims/$p; done
-R CMD INSTALL -l tools/.cache/rlib NetLogoR_1.0.6.tar.gz   # the CRAN source tarball
+```sh
+npm test                         # JavaScript, R engine, world builder and transport
+npm run test:series              # Checkpoint continuity, returns and replay ancestry
+Rscript tools/test-fashion.R 91 5
+Rscript tools/test-fm.R --full   # All export flags and default-world reconciliation
 ```
+
+With Playwright and Chromium available, `node tools/test-browser.mjs --exports --native-checkpoints` also tests transferring a checkpoint
+from webR to native R and back.
 
 If CRAN can't be reached, the NetLogoR package in the app's own library
 image (`vfs/netlogor-lib`) is plain R and can be copied out of it instead.
@@ -1336,9 +1359,9 @@ in `tools/fixtures/spatial-contract.json`.
 - every visit ends in exactly one outcome, no wait is negative, and no till,
   fitting room or assistant serves two shoppers at once
 - sales equal the sum of receipts, and every unit is accounted for every day
-- every household stays on its loyalty ladders, in the highest tier its
-  season's spend has reached (never below where it started), and every
-  visit is to a store within the household's reach
+- household wallets reconcile to deposits, purchases, delivery charges
+  and refunds, tiers follow the rolling spend rule, and every visit is
+  to a store within the household's reach
 - every decision is taken in time order, and the season's visit log adds up
   to the season's sales
 - every report builds and serialises, and each funnel stage is no bigger
@@ -1503,6 +1526,7 @@ page (js/fashion/)                              worker (workers/sim.worker.js)
 | `index.html`, `css/fashion.css`, `js/fashion/` | the page |
 | `coi-serviceworker.js` | cross-origin isolation on hosts that can't send the headers, and a cache for the large downloads |
 | `workers/sim.worker.js` | the webR session and the run loop |
+| `model/series.R` | checkpoint format, identity checks and restoration of outstanding activity |
 | `model/exports.R`, `workers/exports.R` | shared daily export calculations and the browser's recording and download functions |
 | `model/` | the model, in R (`index.json` gives the order; `events.R` is what's said about a visit, `calendar.R` the calendar and its markdowns, `stock.R` replenishment, `online.R` the online stores, `returns.R` the ledger and returns, `forecast.R` the Strategy tab's forecast, `transport.R` the road and pedestrian networks, parking and venues, `outings.R` the journeys: outings, parking occupancy and the stores visited one after another) |
 | `worlds/default.world.json` | the world the app opens with |
@@ -1524,12 +1548,11 @@ page (js/fashion/)                              worker (workers/sim.worker.js)
 | `tools/test-browser.mjs` | the world builder and a day of the simulation in headless Chromium, the real model in webR |
 | `tools/test-scene-3d.mjs`, `tools/test-browser-3d.mjs` | the 3D views: coordinates, scenery, frames, clicks, the camera and Follow camera, and the 2D/3D switch, under node and in headless Chromium with the real model |
 | `tools/test-fashion.R` | the headless test, with its older worlds in `tools/fixtures/` |
+| `tools/test-series.R` | continuous runs, checkpoint round trips, pending refunds and branch ancestry |
 | `tools/test-fm.R` | tests for the CLI, exports, household exposures, batches and stitched seasons |
 | `tools/fm-reconcile.R` | checks that customer events, store totals and the brand export agree with the simulation ledger and daily tallies |
 | `tools/test-sw.mjs` | the service worker's test |
 | `tools/test-grid-editor.mjs`, `tools/fake-dom.mjs` | the editors' canvas, tested against a stand-in for the browser |
 | `tools/test-world-builder.mjs`, `tools/test-world-builder.R` | the world builder: drawn tiles to the model's NetLogoR patches, and what drawn edits do in the model (`tools/fixtures/spatial-contract.json`, `tools/fixtures/geographies/`) |
-| `docs/world-builder-checklist.md` | the world builder's checklist, with the audit it started from |
-| `docs/fm.md` | the [CLI guide](docs/fm.md), with examples, export definitions and browser parity results |
-| `docs/transport-design.md` | getting about: what the model assumed before, the design, the parameters and their assumptions |
+| `docs/fm.md` | the [CLI guide](docs/fm.md), with examples, export definitions, checkpoints and paired replays |
 | `screenshots/` | the images in this README |

@@ -20,7 +20,7 @@ export function ledgerView(L, app, { compact = false } = {}) {
       el("div", { class: "kv" }, ...L.totals.map((t) => el("div", { class: "kv-row" }, el("span", { class: "k", text: name(t.brand) }),
         el("span", { class: "v", text: `${fmt.money2(t.gross)} spent, ${fmt.money2(t.refunds)} refunded: ${fmt.money2(t.net)} net${t.delivery ? `, ${fmt.money2(t.delivery)} delivery` : ""}` })))),
       el("ul", { class: "plain ledger-scroll" }, ...L.lines.map((x) => el("li", { class: x.returned ? "returned" : "" },
-        `Day ${x.day} · ${x.item}, ${fmt.money2(x.paid)} at ${where(x)}`,
+        `Series day ${x.day}${x.carried ? " (prior run)" : ""} · ${x.item}, ${fmt.money2(x.paid)} at ${where(x)}`,
         x.returned ? ` · returned day ${x.ret_day} (${x.reason}), ${fmt.money2(x.refund)} back` : ` · ${x.state}`))));
   }
   const totals = el("table", { class: "data ledger-totals" },
@@ -34,9 +34,9 @@ export function ledgerView(L, app, { compact = false } = {}) {
   const off = (x) => [x.markdown > 0.005 ? `markdown ${fmt.money2(x.markdown)}` : "", x.promotion > 0.005 ? `promotion ${fmt.money2(x.promotion)}` : "",
     x.coupon > 0.005 ? `coupon ${fmt.money2(x.coupon)}${x.offer ? ` (${x.offer})` : ""}` : ""].filter(Boolean).join(", ");
   const items = el("table", { class: "data ledger-lines" },
-    el("thead", {}, el("tr", {}, ...["Day", "Bought", "Item", "Full price", "Taken off", "Paid", "Now", "Refund"].map((h, i) => el("th", { class: [3, 5, 7].includes(i) ? "num" : "", text: h })))),
+    el("thead", {}, el("tr", {}, ...["Series day", "Bought", "Item", "Full price", "Taken off", "Paid", "Now", "Refund"].map((h, i) => el("th", { class: [3, 5, 7].includes(i) ? "num" : "", text: h })))),
     el("tbody", {}, ...L.lines.map((x) => el("tr", { class: x.returned ? "returned" : "" },
-      el("td", { text: `${x.day}` }), el("td", { text: `${where(x)}${x.online ? `, delivered day ${x.delivered}` : ""}` }), el("td", { text: x.item }),
+      el("td", { text: `${x.day}${x.carried ? " (prior run)" : ""}` }), el("td", { text: `${where(x)}${x.online ? `, delivered day ${x.delivered}` : ""}` }), el("td", { text: x.item }),
       el("td", { class: "num", text: fmt.money2(x.full) }), el("td", { text: off(x) || "—" }), el("td", { class: "num", text: fmt.money2(x.paid) }),
       el("td", { text: x.returned ? `returned day ${x.ret_day}, ${x.ret_where === "by post" ? "by post" : `at ${x.ret_where}`}: ${x.reason}; ${x.back_in_stock ? "back in stock" : "written off"}` : x.state }),
       el("td", { class: "num", text: x.returned ? fmt.money2(x.refund) : "—" })))));

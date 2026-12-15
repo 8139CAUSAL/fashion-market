@@ -4,7 +4,7 @@ fm_help <- c(
   "Usage: fm [--repo ROOT] COMMAND",
   "  schema | check WORLD | events WORLD | calendar WORLD",
   "  build BASE PATCH.R -o OUT | diff A.json B.json | compare A.csv B.csv",
-  "  run WORLD --out DIR [--seed N] [--stores] [--customers] [--force]",
+  "  run WORLD --out DIR [--seed N | --resume RUN_OR_FILE] [--stores] [--customers] [--force]",
   "      [--ad-mode pressure|discrete] [--exposures]",
   "  Pressure mode logs offer sends only. Use discrete for paid contacts.",
   "  batch PLAN --jobs N [--force] | stitch PLAN --out DIR"
@@ -19,7 +19,7 @@ fm_usage <- function(...) fm_abort(3L, ..., "\n", paste(fm_help, collapse = "\n"
 fm_args <- function(args, root) {
   arity <- c(schema=0, check=1, events=1, calendar=1, build=2, diff=2, compare=2, run=1, batch=1, stitch=1)
   flags <- c("force","stores","customers","exposures")
-  opts <- list(build="out", run=c("out", "seed", "ad-mode", flags), batch=c("jobs","force"), stitch="out")
+  opts <- list(build="out", run=c("out", "seed", "resume", "ad-mode", flags), batch=c("jobs","force"), stitch="out")
   out <- list()
   pos <- character()
   while (length(args)) {

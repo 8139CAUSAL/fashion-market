@@ -5,7 +5,7 @@ check_exports <- function(dir, corrupt="") {
   read <- function(f) {
     result <- read.csv(file.path(dir,f),check.names=FALSE,na.strings="",comment.char="",
                        colClasses="character")
-    labels <- c("event_id","event_type","home_district","segment","brand","brand_id","family",
+    labels <- c("event_id","event_type","home_district","segment","economic_class","brand","brand_id","family",
                 "store_id","district","channel","loyalty_tier","return_store_id","weekday")
     for (field in setdiff(names(result),labels)) {
       value <- result[[field]]
@@ -39,6 +39,8 @@ check_exports <- function(dir, corrupt="") {
             all(x$channel==ifelse(OUTLET_ONLINE[xo],"online","store")),
             all(x$brand_id==BRANDS$id[OUTLET_BRAND[xo]]),all(x$day %in% seq_len(D)),
             all(x$home_district==c(":outside",AREAS$id)[mk$hh$area[x$household_id]+1L]),
+            all(x$series_day==series_offset+x$day),
+            all(x$economic_class==mk$hh$economic_class[x$household_id]),
             all(x$segment==SEGMENTS$id[mk$hh$segment[x$household_id]]))
   sk <- paste("day",s$day,"brand",s$brand_id,"outlet",s$store_id)
   ak <- paste("day",a$day,"brand",rep(BRANDS$id,D),"outlet all")
@@ -108,19 +110,23 @@ check_exports <- function(dir, corrupt="") {
   # Every basket and refund must identify the actual sold unit(s), not just match the total.
   L <- ledger_view()
   pp <- which(paid)
-  stopifnot(sum(x$units)==ledger$n,all(x$last_line_id[pp]-x$first_line_id[pp]+1L==x$units[pp]),
-            !anyDuplicated(x$first_line_id[r]),setequal(x$first_line_id[r],which(L$returned)))
-  if (ledger$n) {
+  # Imported, still-open lines retain their original IDs in the series.
+  ids_in_ledger <- c(ledger$old_ids,ledger$last_id+seq_len(ledger$n-ledger$prior))
+  stopifnot(sum(x$units)==ledger$n-ledger$prior,all(x$last_line_id[pp]-x$first_line_id[pp]+1L==x$units[pp]),
+            !anyDuplicated(x$first_line_id[r]),setequal(x$first_line_id[r],ids_in_ledger[L$returned]))
+  if (length(pp)) {
     owner <- rep(pp,x$units[pp])
-    lines <- x$first_line_id[owner]+sequence(as.integer(x$units[pp]))-1L
-    stopifnot(!anyDuplicated(lines),setequal(lines,seq_len(ledger$n)),all(L$hh[lines]==x$household_id[owner]),
+    lines <- match(x$first_line_id[owner]+sequence(as.integer(x$units[pp]))-1L,ids_in_ledger)
+    stopifnot(!anyDuplicated(lines),setequal(lines,which(L$day>0L)),all(L$hh[lines]==x$household_id[owner]),
               all(L$day[lines]==x$day[owner]),all(L$outlet[lines]==xo[owner]),
               all(ledger$sale_visit[lines]==x$visit_id[owner]))
     test(x$event_id[pp],"basket",rowsum(L$paid[lines],owner,reorder=FALSE)[,1],x$gross_spend[pp])
-    l <- x$first_line_id[r]
-    p <- owner[match(l,lines)]
-    stopifnot(all(x$sale_day[r]==x$day[p]),all(x$sale_visit_id[r]==x$visit_id[p]),
-              all(x$loyalty_tier[r]==x$loyalty_tier[p]),all(x$household_id[r]==L$hh[l]),
+  }
+  if (length(r)) {
+    l <- match(x$first_line_id[r],ids_in_ledger)
+    tiers <- vapply(l,function(idx) TIER_IDS[[L$brand[idx]]][ledger$sale_tier[idx]],"")
+    stopifnot(all(x$sale_day[r]==L$day[l]),all(x$sale_visit_id[r]==ledger$sale_visit[l]),
+              all(x$loyalty_tier[r]==tiers),all(x$household_id[r]==L$hh[l]),
               all(x$day[r]==L$ret_day[l]),all(xo[r]==L$outlet[l]),all(x$return_amount[r]==L$paid[l]),
               all(x$return_store_id[r]==c(":post",STORES$id)[L$ret_store[l]+1L]))
   }
@@ -155,6 +161,7 @@ check_exports <- function(dir, corrupt="") {
   offers <- matrix(0,D,N_BRANDS)
   for (k in seq_len(nrow(OFFERS))) {
     i <- OFFERS$from[k]; b <- OFFERS$brand[k]
+    if (i<=0L) next
     offers[i,b] <- offers[i,b]+sum(ofr$sent[[k]])*OFFERS$send_cost[k]
   }
   pub("offers",offers)

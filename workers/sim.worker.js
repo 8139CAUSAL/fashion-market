@@ -418,15 +418,23 @@ const handlers = {
   // A new season, in a new world if the page sends one (the draft, with the
   // changes waiting for Setup). A world with problems isn't installed: the
   // season goes on, and the page is told why.
-  async SETUP({ world } = {}) {
+  async SETUP({ world, checkpoint } = {}) {
     return withSeason("Setup", async () => {
       let notes = [];
-      if (world) {
+      if (checkpoint) {
+        const path = "/world/input.fmstate";
+        await webR.FS.writeFile(path, new Uint8Array(await checkpoint.arrayBuffer()));
+        try {
+          await webR.FS.writeFile("/world/draft.world.json", encode(world));
+          const problems = JSON.parse(await rJson('browser_resume("/world/input.fmstate", "/world/draft.world.json", "/world/layouts")'));
+          if (problems.length) return { ok: false, problems };
+        } finally { await webR.FS.unlink(path); }
+      } else if (world) {
         const problems = await installWorld(world);
         if (problems.length) return { ok: false, problems };
         notes = await upgradeNotes();
       }
-      await webR.evalRVoid("browser_setup()", R_EVAL);
+      if (!checkpoint) await webR.evalRVoid("browser_setup()", R_EVAL);
       if (world) await sendGeometry();
       homes_.version = -1;
       await sendAll(true);
@@ -515,6 +523,14 @@ const handlers = {
     if (!run.active) return between(async () => { await sendAll(true); return { ok: true }; });
     reports.at = 0; reports.slowAt = 0;
     return { ok: true };
+  },
+
+  async CHECKPOINT() {
+    return withSeason("checkpoint export", async () => {
+      await webR.evalRVoid('write_checkpoint("/world/output.fmstate")', R_EVAL);
+      try { return new Blob([await webR.FS.readFile("/world/output.fmstate")], { type: "application/octet-stream" }); }
+      finally { await webR.FS.unlink("/world/output.fmstate"); }
+    });
   },
 
   async EXPORT({ kind = "export" } = {}) {

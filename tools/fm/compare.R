@@ -32,7 +32,7 @@ fm_compare <- function(left,right) {
     a <- if (f %in% names(x)) x[[f]][ix] else rep(NA_character_,length(ix))
     b <- if (f %in% names(y)) y[[f]][iy] else rep(NA_character_,length(iy))
     equal <- a==b
-    if (!f %in% c(keys,"name","family","weekday","segment","district","home_district","loyalty_tier",
+    if (!f %in% c(keys,"name","family","weekday","segment","economic_class","district","home_district","loyalty_tier",
                    "channel","offer_id","offer_name","journey_id","return_store_id")) {
       u <- suppressWarnings(as.numeric(a))
       v <- suppressWarnings(as.numeric(b))

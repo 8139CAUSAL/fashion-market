@@ -21,7 +21,7 @@ export class OffersTab {
   constructor(root, app) {
     this.app = app; this.brand = 1; this.pick = 0;
     root.append(el("div", { class: "tab-intro" }, el("h1", { text: "Offers" }),
-      el("p", { text: "Each brand's offers: named coupons on its calendar (Setup, Offers). An offer is sent to a random share of the households it reaches, and a random share of those is held out and sent nothing. What an offer earned is what the households sent it spent beyond those held out, over its days, measured from their purchases alone, net of returns: an item bought during the offer and returned later, even after the offer ended, comes off the purchase it was part of, its refund off spend and the margin it made off margin. So an offer's lift can fall after it closes. Below, the brand's loyalty tiers, earned by spend net of refunds: who has kept theirs this season, who moved up, and who hasn't re-qualified yet." })));
+      el("p", { text: "Each brand's offers: named coupons on its calendar (Setup, Offers). An offer is sent to a random share of the households it reaches, and a random share of those is held out and sent nothing. What an offer earned is what the households sent it spent beyond those held out, over its days, measured from their purchases alone, net of returns: an item bought during the offer and returned later, even after the offer ended, comes off the purchase it was part of, its refund off spend and the margin it made off margin. So an offer's lift can fall after it closes. Below, the brand's loyalty tiers, earned by spend net of refunds: who has kept their starting tier, who moved up, and who hasn't re-qualified yet." })));
 
     this.brandSel = select({ label: "Brand", value: 1, options: [], onChange: (v) => { this.brand = Number(v); this.chosen = true; this.pick = 0; this.#view(); } });
     this.offerSel = select({ label: "Offer", value: 0, options: [], onChange: (v) => { this.pick = Number(v); this.#view(); } });
@@ -65,14 +65,14 @@ export class OffersTab {
     root.append(mid);
 
     const loyal = el("div", { class: "grid offers-mid" });
-    this.movesCard = card("Loyalty tiers this season", { sub: "households by the tier they started in" });
+    this.movesCard = card("Rolling loyalty tiers", { sub: "households by the tier they started in" });
     this.moves = new BarChart(this.movesCard.body, { height: 180, horizontal: true, stacked: true, legend: true, labelWidth: 110, yMax: 1, format: (v) => fmt.pct(v), tipFormat: (v) => fmt.pct(v, 1) });
     this.movesNote = el("p", { class: "note" });
     this.movesCard.body.append(this.movesNote);
-    this.tiersCard = card("Where this season's spend puts them", { cls: "span-2" });
+    this.tiersCard = card("Where 91-day net spend puts them", { cls: "span-2" });
     this.tiersBox = el("div", { class: "table-scroll" });
     this.matrixBox = el("div", { class: "table-scroll" });
-    this.tiersCard.body.append(this.tiersBox, el("h3", { class: "setup-heading", text: "Started in (rows) against the tier this season's spend reaches (columns)" }), this.matrixBox);
+    this.tiersCard.body.append(this.tiersBox, el("h3", { class: "setup-heading", text: "Started in (rows) against the tier 91-day net spend reaches (columns)" }), this.matrixBox);
     loyal.append(this.movesCard.root, this.tiersCard.root);
     root.append(loyal);
   }
@@ -131,7 +131,7 @@ export class OffersTab {
     const num = (i) => i >= 3;
     const rows = r.offers.map((o) => {
       const on = o.offer === r.selected;
-      const days = o.from === o.to ? `day ${o.from}` : `${o.from}–${o.to}`;
+      const days = o.from <= 0 ? `carried to day ${o.to}` : o.from === o.to ? `day ${o.from}` : `${o.from}–${o.to}`;
       const state = o.state === "running" ? `running, to day ${o.to}` : o.state === "planned" ? `sent on day ${o.from}` : STATE[o.state];
       const cells = o.state === "planned" ? [o.name, days, state, "", "", "", "", "", "", "", "", ""] : [
         o.name, days, state, fmt.int(o.sent), fmt.int(o.held_out), `${fmt.int(o.used)} (${fmt.pct(o.sent ? o.used / o.sent : null, 1)})`,
@@ -157,7 +157,7 @@ export class OffersTab {
       this.srcBox.replaceChildren(); this.srcNote.textContent = "";
       return;
     }
-    this.curveCard.setSub(`${o.name}, at ${at}, from day ${o.from}`);
+    this.curveCard.setSub(`${o.name}, at ${at}, ${o.from <= 0 ? "carried from a prior run" : `from day ${o.from}`}`);
     this.curve.update({ x: o.days, series: [
       { name: `Sent the coupon (${fmt.int(o.sent)})`, colour: "var(--offer-1)", values: o.sent_curve },
       { name: `Held out (${fmt.int(o.held_out)})`, colour: "var(--offer-0)", values: o.held_curve }] });
@@ -204,8 +204,8 @@ export class OffersTab {
     const sum = (m) => L.by_start.reduce((a, x) => a + x[m], 0);
     const above = L.start.slice(1).reduce((a, x) => a + x, 0);
     const keptAbove = L.by_start.slice(1).reduce((a, x) => a + x[1], 0);
-    this.movesNote.textContent = `${L.final ? "At the season's end" : "So far this season"}: ${fmt.int(sum(0))} households moved up a tier or more; of the ${fmt.int(above)} who started above ${L.names[0]}, ${fmt.int(keptAbove)} ${L.final ? "kept their tier" : "have re-qualified for theirs"} and ${fmt.int(L.by_start.slice(1).reduce((a, x) => a + x[2], 0))} ${L.final ? "dropped" : "haven't yet"}. A household holds the highest tier it has reached until the season ends.`;
-    const head = ["Tier", "Season spend to reach", "Started in it", "In it now", "Moved up", L.final ? "Kept" : "Kept (re-qualified)", L.final ? "Dropped" : "Not re-qualified yet", "Spend this season, on average"];
+    this.movesNote.textContent = `${L.final ? "Over the latest 91 days" : "Since the series began"}: ${fmt.int(sum(0))} households moved up a tier or more; of the ${fmt.int(above)} who started above ${L.names[0]}, ${fmt.int(keptAbove)} ${L.final ? "kept their tier" : "have re-qualified for theirs"} and ${fmt.int(L.by_start.slice(1).reduce((a, x) => a + x[2], 0))} ${L.final ? "dropped" : "haven't yet"}. Starting tiers are protected for 90 days. After that, the latest 91 days of net spend determine each tier.`;
+    const head = ["Tier", "91-day spend to reach", "Started in it", "In it now", "Moved up", L.final ? "Kept" : "Kept (re-qualified)", L.final ? "Dropped" : "Not re-qualified yet", "Average 91-day net spend"];
     this.tiersBox.replaceChildren(el("table", { class: "data" }, el("thead", {}, el("tr", {}, ...head.map((h, i) => el("th", { class: i ? "num" : "", text: h })))),
       el("tbody", {}, ...L.names.map((t, k) => el("tr", {}, el("td", { text: t }), el("td", { class: "num", text: fmt.money(L.spend[k]) }),
         el("td", { class: "num", text: fmt.int(L.start[k]) }), el("td", { class: "num", text: fmt.int(L.now[k]) }),

@@ -4,7 +4,7 @@
 
 fm_days <- function(d) data.frame(day=d, week=week_of(d), weekday=DAYS[dow_of(d)])
 
-fm_calendar <- function(w) {
+fm_calendar <- function(w, offset=0L, carried=NULL, sent=character(), coupons=list(), previous=NULL) {
   rows <- list()
   add <- function(days, kind, entry, brand="") {
     if (!length(days)) return()
@@ -13,17 +13,29 @@ fm_calendar <- function(w) {
   }
   for (e in w$demand_events)
     add(which(demand_multipliers(list(e),w$season_days)!=1), "demand_event", e)
-  add(seq_len(min(14,w$season_days)), "season_launch", list(id="season_launch",name="Season launch"))
-  for (b in w$brands) {
-    for (p in b$range) add(p$day, "drop", p, b$name)
+  curve <- world_defaults(w)$season_curve
+  launch <- max(0L,min(w$season_days,launch_end(curve,previous)-offset))
+  add(seq_len(launch), "season_launch", list(id="season_launch",name="Season launch"))
+  # An inherited coupon is still active, but its send is in a prior period.
+  for (o in coupons)
+    add(seq_len(min(o$terms$to,w$season_days)), "offer", o$terms, w$brands[[o$brand]]$name)
+  for (i in seq_along(w$brands)) {
+    b <- w$brands[[i]]
+    for (j in seq_along(b$range)) {
+      p <- b$range[[j]]
+      if (is.null(carried) || !carried[i,j]) add(p$day, "drop", p, b$name)
+    }
     for (kind in c("markdown","replenishment","promotion","offer")) {
       entries <- b$calendar[[if (kind=="replenishment") kind else paste0(kind,"s")]]
       for (e in entries) {
-        d <- entry_days(e$from, e$to, unlist(e$weekdays))
+        if (kind == "offer" && paste(b$id,e$id,sep=":") %in% sent) next
+        d <- entry_days(e$from, min(e$to,w$season_days), unlist(e$weekdays))
         add(d,kind,e,b$name)
       }
     }
   }
+  if (!length(rows)) return(data.frame(day=integer(),week=integer(),weekday=character(),
+    brand=character(),kind=character(),id=character(),name=character()))
   out <- do.call(rbind, rows)
   out[order(out$day),,drop=FALSE]
 }
@@ -84,6 +96,7 @@ fm_visits <- function(closed,outlets) {
   paid <- dv$outcome[v]==1L
   data.frame(event_id=sprintf("v:%d:%d",i,v),event_type=ifelse(paid,"purchase","visit"),
     household_id=dv$hh[v],day=i,home_district=fm_area(dv$area[v]),segment=SEGMENTS$id[dv$seg[v]],
+    economic_class=mk$hh$economic_class[dv$hh[v]],series_day=series_day(i),
     outlets[dv$outlet[v],,drop=FALSE],loyalty_tier=fm_tiers(dv$brand[v],dv$tier[v]),
     visit_id=v,outcome=dv$outcome[v],visits=rep.int(1L,length(v)),paid_visits=as.integer(paid),
     units=dv$units[v],full_price_value=dv$full_value[v],discount=dv$full_value[v]-dv$sales[v],
@@ -105,17 +118,20 @@ fm_transactions <- function(closed,outlets,first) {
     visits$first_line_id[paid] <- start
     visits$last_line_id[paid] <- start+visits$units[paid]-1L
   }
+  visits$first_line_id <- ledger_line(visits$first_line_id)
+  visits$last_line_id <- ledger_line(visits$last_line_id)
   ids <- closed$today$returned
   n <- length(ids)
   if (!n) return(visits)
   L <- ledger_view(ids)
   hh <- mk$hh
-  refunds <- data.frame(event_id=paste0("r:",ids),event_type="refund",
+  refunds <- data.frame(event_id=paste0("r:",ledger_line(ids)),event_type="refund",
     household_id=L$hh,day=L$ret_day,home_district=fm_area(hh$area[L$hh]),segment=SEGMENTS$id[hh$segment[L$hh]],
+    economic_class=hh$economic_class[L$hh],series_day=series_day(L$ret_day),
     outlets[L$outlet,,drop=FALSE],loyalty_tier=fm_tiers(L$brand,ledger$sale_tier[ids]),
     visit_id=NA_integer_,outcome=NA_integer_,visits=0L,paid_visits=0L,units=0L,full_price_value=0,
     discount=0,gross_spend=0,returns_units=1L,return_amount=L$paid,net_spend=-L$paid,delivery_charges=0,
-    sale_day=L$day,sale_visit_id=ledger$sale_visit[ids],first_line_id=ids,last_line_id=ids,
+    sale_day=L$day,sale_visit_id=ledger$sale_visit[ids],first_line_id=ledger_line(ids),last_line_id=ledger_line(ids),
     return_store_id=c(":post",STORES$id)[L$ret_store+1L],return_batch=closed$today$refund_batch,
     row.names=NULL)
   rbind(visits,refunds)

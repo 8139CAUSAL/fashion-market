@@ -131,6 +131,7 @@ export function countChanges(draft, installed) {
   if (d.name !== i.name) n++;
   if (d.seed !== i.seed) n++;
   if (d.season_days !== i.season_days) n++;
+  if (JSON.stringify(d.season_curve) !== JSON.stringify(i.season_curve)) n++;
   if ((d.ad_mode ?? "pressure") !== (i.ad_mode ?? "pressure")) n++;
   const md = d.macro ?? {}; const mi = i.macro ?? {};
   const settings = (m) => JSON.stringify(["patch_m", "width", "height", "households", "road_mps", "local_mps", "walk_mps", "wom_m"].map((k) => m[k]));
@@ -195,7 +196,7 @@ export class WorldStore extends EventTarget {
       this.savedDraft = null;
       return { error: `It isn't a JSON file any more: ${e.message}`, text };
     }
-    if (v === version) return null;
+    if (v === version && JSON.parse(text).season_curve) return null;
     let out;
     try { out = await read(text); } catch (e) {
       this.savedDraft = null;

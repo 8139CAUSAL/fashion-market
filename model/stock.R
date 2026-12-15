@@ -83,6 +83,7 @@ init_stock <- function() {
   stock <<- list(rack = zero, room = zero, go_back = zero, sold = zero, missed = zero,
                  online = by_brand,                        # sold online, by brand (gone from the DC)
                  restocked = zero, restocked_dc = by_brand, written_off = by_brand,   # returned: back in a store's stock, or the DC's; written off
+                 refund_value = matrix(0, N_BRANDS, N_PROD),
                  dc = season_plan(), transit = list(day = numeric(), store = integer(), sku = integer(), n = numeric()),
                  day_demand = rep(list(zero), 7L),        # each of the last seven days' demand, in its weekday's place
                  estimate = rep(list(zero), 7L),          # each weekday's estimate of a week's demand
@@ -226,14 +227,14 @@ arrivals <- function() {
 # made on this weekday a week ago (the first time, the seven days alone).
 # Until then an order goes by the plan.
 count_demand <- function() {
-  if (day <= 1L) return(invisible())
+  if (series_day() <= 1L) return(invisible())
   total <- stock$sold + stock$missed
-  stock$day_demand[[dow_of(day - 1L)]] <<- total - stock$counted
+  stock$day_demand[[dow_of(series_day() - 1L)]] <<- total - stock$counted
   stock$counted <<- total
   stock$days_counted <<- stock$days_counted + 1L
   if (stock$days_counted < 7L) return(invisible())
   week <- Reduce(`+`, stock$day_demand)
-  k <- dow_of(day)
+  k <- dow_of(series_day())
   stock$estimate[[k]] <<- if (stock$estimated[k]) 0.5 * stock$estimate[[k]] + 0.5 * week else week
   stock$estimated[k] <<- TRUE
   stock$demand <<- stock$estimate[[k]]
@@ -241,7 +242,7 @@ count_demand <- function() {
 
 # Today's demand estimate, for an order (NULL before there is one).
 demand_today <- function() {
-  k <- dow_of(day)
+  k <- dow_of(series_day())
   if (stock$estimated[k]) stock$estimate[[k]] else NULL
 }
 

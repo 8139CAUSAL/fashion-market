@@ -100,7 +100,19 @@ export class SetupTab {
         })))));
     this.stageGuide = el("div", { class: "stage-guide" });
     this.askBox = el("div", { class: "world-ask", hidden: true });
-    root.append(el("div", { class: "world-bar" }, this.nameField.root, this.importSel.root, importFileBtn, exportBtn, this.pendingBox), this.askBox, this.problemsBox,
+    const resumeFile = el("input", { type: "file", accept: ".fmstate", "aria-label": "Select checkpoint" });
+    const resume = el("button", { type: "button", class: "btn primary", text: "Continue from checkpoint", disabled: true,
+      onclick: async () => {
+        resume.disabled = true;
+        try { await app.setupSeason(resumeFile.files[0]); }
+        finally { resume.disabled = !resumeFile.files.length; }
+      } });
+    resumeFile.addEventListener("change", () => { resume.disabled = !resumeFile.files.length; });
+    const continuation = el("details", { class: "series-controls" },
+      el("summary", { text: "Continue a previous run" }),
+      el("p", { class: "note", text: "Save a checkpoint in Exports after the last day. Select it here and edit the next plan in the draft. Continue restores the households, inventory and random stream. Use the same map, IDs and ad mode. The header Setup button always starts fresh." }),
+      el("div", { class: "row wrap" }, resumeFile, resume));
+    root.append(el("div", { class: "world-bar" }, this.nameField.root, this.importSel.root, importFileBtn, exportBtn, this.pendingBox), continuation, this.askBox, this.problemsBox,
       this.stageStrip, this.stageGuide);
 
     this.panels = {};
@@ -169,7 +181,7 @@ export class SetupTab {
       else { this.#show("micro"); if (id) this.storeEditor.select(id); }
     }
     else if (path.startsWith("macro")) { this.#show("macro"); if (p.tiles) this.mapEditor.editor.setHighlights(p.tiles); }
-    else if (path === "seed" || path === "season_days") this.#show("season");
+    else if (path === "seed" || path === "season_days" || path.startsWith("season_curve")) this.#show("season");
     else if (path.startsWith("demand_events")) { this.eventEditor.goTo(path); this.#show("season"); }
   }
 
@@ -499,7 +511,7 @@ export class SetupTab {
     c.body.append(el("div", { class: "table-scroll" }, table), el("div", { class: "row" }, add, total),
       el("p", { class: "note", text: "Pull adds to the appeal of the brand's stores; price sensitivity, memory of bad visits, radius and response to offers multiply the household's usual ones, at this brand." }),
       el("h3", { class: "setup-heading", text: "Earning and losing a tier" }),
-      el("p", { class: "note", text: `A tier is earned by what a household spends with ${b.name} in a season (what it pays, after markdowns, promotions and coupons, less what it gets back for returns). Households start where last season's spend put them: in the shares above, those who like ${b.name} most highest, each having spent at least its tier's spend. The evening a household's spend this season reaches a higher tier's, it moves up, and it keeps its tier to the season's end, even if a return takes its spend back below. Then it stands where the season's net spend puts it: it kept its tier, moved up, or dropped. The Offers tab counts each, as the season goes.` }));
+      el("p", { class: "note", text: `Households start with ${b.name} according to the shares above, ranked by preference and income. Starting tiers are protected for the first 90 days. Each evening from day 91, purchases less refunds over the latest 91 days can raise or lower a tier, including across runs.` }));
     return c.root;
   }
 
@@ -542,6 +554,7 @@ export class SetupTab {
       const cols = card(`${seg.name}`, { sub: "how they shop", right: tag(false) });
       const setS = (k) => (v) => this.world.edit(() => { seg[k] = v; });
       // The radius runs from a walk to a country: typed in, not slid.
+      cols.body.append(el("p", { class: "note", text: "Income starts with the household’s area. Paydays are staggered. The apparel share funds a wallet that carries across runs up to its cap." }));
       cols.body.append(el("div", { class: "settings-grid two-col" }, ...Object.keys(F.segment).map((k) => (k === "radius_km"
         ? numberField({ label: F.segment[k].label, value: seg[k], min: F.segment[k].min, max: F.segment[k].max, step: 0.5, onChange: setS(k) }).root
         : settingLever(F.segment[k], { value: seg[k], onChange: setS(k) }).root))));
@@ -748,7 +761,12 @@ export class SetupTab {
     // A new length redraws the demand events, whose days run to it.
     length.input.addEventListener("change", () => this.eventEditor.show());
     this.factsLine = el("p", { class: "note" });   // refreshed by update(), not redrawn
-    c.body.append(length.root, el("p", { class: "note", text: "Products land and calendar entries run within the season's days. Day 1 is a Monday." }), seed.root, el("p", { class: "note", text: "The same world and seed give the same season. Households are drawn from the map the same way whatever the seed." }), this.factsLine);
+    c.body.append(length.root, el("p", { class: "note", text: "Day 1 is a Monday. Offers can remain valid into a later run. A continuation keeps existing stock and markdowns." }), seed.root, el("p", { class: "note", text: "The same world and seed give the same season. Households are drawn from the map the same way whatever the seed." }), this.factsLine);
+    const curve = this.world.schema.fields.season;
+    c.body.append(el("h3", { class: "setup-heading", text: "Market-wide demand" }),
+      el("p", { class: "note", text: "Launch starts once per series. Product drops and clearance depend on the brands and products involved. Set a lift to zero to disable it." }),
+      el("div", { class: "settings-grid two-col" }, ...Object.keys(curve).filter((k) => k !== "days").map((k) =>
+        settingLever(curve[k], { value: d.season_curve[k], onChange: (v) => this.world.edit(() => { d.season_curve[k] = v; }) }).root)));
     this.#seasonFacts();
     this.panels.season.replaceChildren(el("div", { class: "grid season-grid" }, c.root, this.eventEditor.show()));
   }
@@ -823,7 +841,7 @@ export class SetupTab {
     const run = card("Install it and run", { sub: n ? `${n} change${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for Setup` : "nothing waits for Setup" });
     const blocked = chk.state === "problems";
     const setup = el("button", { type: "button", class: "btn primary", dataset: { run: "setup" }, disabled: blocked || !this.app.ready || null,
-      text: n ? "Setup: install this world and start the season" : "Setup: start the season again", onclick: async () => { await this.app.setupSeason(); this.#scheduleCheck(0); } });
+      text: n ? "Setup: install this world and start the season" : "Setup: start fresh", onclick: async () => { await this.app.setupSeason(); this.#scheduleCheck(0); } });
     const go = el("button", { type: "button", class: "btn", dataset: { run: "go" }, disabled: !this.app.ready || this.app.seasonOver || null,
       text: this.app.seasonOver ? "Season over" : this.app.running ? "Pause" : "Go", onclick: () => this.app.toggleRun() });
     const step = el("button", { type: "button", class: "btn", text: "Step", title: "Advance one tick", disabled: !this.app.ready || null, onclick: () => this.app.client.request("STEP").catch((e) => this.app.error("Step failed", e)) });

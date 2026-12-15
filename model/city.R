@@ -114,7 +114,7 @@ check_macro <- function(M, seg_ids, pb) {
     unique_ids(M$areas, ap, pb)
     for (i in seq_along(M$areas)) {
       a <- M$areas[[i]]; p <- item_path(ap, i)
-      if (!isTRUE(pb$keys(a, p, c("key", "id", "name", "colour", "budget", "segment_mix", "size_mix")))) next
+      if (!isTRUE(pb$keys(a, p, c("key", "id", "name", "colour", "budget", names(AREA_DEFAULTS), "segment_mix", "size_mix")))) next
       if (!(is.character(a$key) && length(a$key) == 1L && nchar(a$key) == 1L && grepl("^[A-Za-z0-9]$", a$key))) {
         pb$add(join_path(p, "key"), "must be one letter or digit")
       } else if (a$key %in% keys) pb$add(join_path(p, "key"), sprintf("\"%s\" is used twice", a$key)) else keys <- c(keys, a$key)
@@ -122,7 +122,7 @@ check_macro <- function(M, seg_ids, pb) {
       check_makeup(a, p, seg_ids, pb)
     }
   }
-  if (isTRUE(pb$keys(M$default_makeup, join_path(path, "default_makeup"), c("budget", "segment_mix", "size_mix")))) {
+  if (isTRUE(pb$keys(M$default_makeup, join_path(path, "default_makeup"), c("budget", names(AREA_DEFAULTS), "segment_mix", "size_mix")))) {
     check_makeup(M$default_makeup, join_path(path, "default_makeup"), seg_ids, pb)
   }
   if (!ok_w || !ok_h) return(invisible())
@@ -144,7 +144,9 @@ check_macro <- function(M, seg_ids, pb) {
 }
 
 check_makeup <- function(a, p, seg_ids, pb) {
-  pb$num(a$budget, join_path(p, "budget"), FIELDS$area$budget$min, FIELDS$area$budget$max)
+  for (k in names(FIELDS$area)) pb$setting(a[[k]], join_path(p, k), FIELDS$area[[k]])
+  if (is.numeric(a$high_income) && is.numeric(a$middle_income) && isTRUE(a$high_income <= a$middle_income))
+    pb$add(join_path(p, "high_income"), "must exceed the middle income threshold")
   for (what in c("segment_mix", "size_mix")) {
     keys <- if (what == "segment_mix") seg_ids else SIZES
     if (isTRUE(pb$per_key(a[[what]], join_path(p, what), keys, 0, 1))) {
@@ -212,6 +214,8 @@ macro_install <- function(M) {
   AREA_SEG_MIX <<- matrix(vapply(mk, function(a) makeup_mix(a$segment_mix, SEGMENTS$id), numeric(N_SEGMENTS)), N_SEGMENTS)
   AREA_SIZE_MIX <<- matrix(vapply(mk, function(a) makeup_mix(a$size_mix, SIZES), numeric(N_SIZES)), N_SIZES)
   AREA_BUDGET <<- vapply(mk, function(a) as.numeric(a$budget), 0)
+  AREA_MIDDLE <<- vapply(mk, function(a) a$middle_income, 0)
+  AREA_HIGH <<- vapply(mk, function(a) a$high_income, 0)
 }
 
 # The map as one NetLogoR world, a patch per tile, whose patches carry its
@@ -286,33 +290,69 @@ draw_homes <- function(land, density, area, ny, patch, n, seg_mix, size_mix) {
 # Each one's area is the area of the patch it stands on. The vectors kept
 # here are read from the turtles and their patches with of(): copies, for
 # speed (main.R), not a second source of truth.
+# The draw order through car ownership stays unchanged, including the
+# lognormal income factor. A separate stream draws payroll and opening cash.
 build_households <- function() {
+  h <- draw_population()
+  h$id <- seq_len(h$n)
+  h <- with_seed(CITY_SEED + 2, {
+    h$pay_rank <- runif(h$n)
+    h$phase_rank <- runif(h$n)
+    h$buffer_rank <- runif(h$n)
+    h
+  })
+  h <- economic_profile(h)
+  h$tier0 <- initial_tiers(h$taste + log(h$weekly_income))
+  h
+}
+
+economic_profile <- function(h) {
+  s <- h$segment
+  h$budget <- AREA_BUDGET[h$bin] * SEGMENTS$budget[s] * h$income_factor
+  h$weekly_income <- h$budget / INCOME_REFERENCE
+  h$economic_class <- c("low","middle","high")[1L + (h$weekly_income >= AREA_MIDDLE[h$bin]) +
+                                                     (h$weekly_income >= AREA_HIGH[h$bin])]
+  h$pay_period <- ifelse_int(h$pay_rank < SEGMENTS$weekly_pay_share[s], 7L, 14L)
+  h$pay_phase <- as.integer(h$phase_rank * h$pay_period)
+  h$income_per_period <- h$weekly_income * (h$pay_period / 7)
+  h$discretionary_share <- SEGMENTS$discretionary_share[s]
+  h$wallet_ref <- h$income_per_period * h$discretionary_share
+  h$wallet_cap <- h$wallet_ref * SEGMENTS$wallet_periods[s]
+  h
+}
+
+household_agents <- function(h, n, p) {
+  if (!n) return(NULL)
+  agents <- createTurtles(n=n,coords=cbind(h$x / p - 0.5, h$y / p - 0.5),heading=0)
+  agents <- turtlesOwn(agents, tVar="segment", tVal=h$segment)
+  turtlesOwn(agents, tVar="size", tVal=h$size)
+}
+
+draw_population <- function() {
   # NetLogoR needs at least one coordinate to construct a turtle bounding box.
   if (!MACRO$households) return(list(n = 0L, agents = NULL, x = numeric(), y = numeric(),
     tile = integer(), area = integer(), bin = integer(), segment = integer(), size = integer(),
-    budget = numeric(), taste = matrix(0, 0, N_BRANDS), tier0 = matrix(1L, 0, N_BRANDS), car = logical()))
+    income_factor = numeric(), taste = matrix(0, 0, N_BRANDS), tier0 = matrix(1L, 0, N_BRANDS), car = logical()))
   with_seed(CITY_SEED + 1, {
     n <- MACRO$households
     p <- MACRO$patch_m; ny <- MACRO$ny
     world <- MACRO$world
     homes <- draw_homes(city_layer("land"), city_layer("density"), city_layer("area"), ny, p, n, AREA_SEG_MIX, AREA_SIZE_MIX)
-    agents <- createTurtles(n = n, coords = cbind(homes$x / p - 0.5, homes$y / p - 0.5), heading = 0)
-    agents <- turtlesOwn(agents, tVar = "segment", tVal = homes$segment)
-    agents <- turtlesOwn(agents, tVar = "size", tVal = homes$size)
+    agents <- household_agents(homes, n, p)
 
     here <- patchHere(world, agents)
     xy <- of(agents = agents, var = c("xcor", "ycor"))
     area <- as.integer(of(world = world, agents = here, var = "area"))
     bin <- area_bin(area)
     segment <- as.integer(of(agents = agents, var = "segment"))
-    budget <- AREA_BUDGET[bin] * SEGMENTS$budget[segment] * rlnorm(n, -0.08, 0.4)
+    income_factor <- rlnorm(n, -0.08, 0.4)
     taste <- matrix(gumbel(n * N_BRANDS), n) + BRAND_FIT[segment, , drop = FALSE]
     car <- runif(n) < SEGMENTS$car_share[segment]          # drawn last, so the draws before it are as they were
     list(
       n = n, agents = agents, x = (xy[, "xcor"] + 0.5) * p, y = (xy[, "ycor"] + 0.5) * p,
       tile = as.integer(here[, "pxcor"] * ny + ny - here[, "pycor"]),     # the patch, numbered as the routing numbers tiles (grid.R)
       area = area, bin = bin, segment = segment, size = as.integer(of(agents = agents, var = "size")),
-      budget = budget, taste = taste, tier0 = initial_tiers(taste), car = car
+      income_factor = income_factor, taste = taste, car = car
     )
   })
 }
@@ -357,6 +397,7 @@ trip_tables <- function(city, hh) travel_costs(hh$tile, hh$segment, hh$car, city
 preview_cache <- list(key = "", T = NULL)
 
 macro_preview <- function(W) {
+  W <- world_defaults(W)
   pb <- problem_list()
   seg_ids <- if (is.list(W$segments)) vapply(W$segments, function(s) if (is.character(s$id)) s$id else "", "") else character()
   check_macro(W$macro, seg_ids, pb)

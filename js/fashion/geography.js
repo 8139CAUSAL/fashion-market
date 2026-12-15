@@ -129,7 +129,7 @@ export function applyGeography(d, g) {
       if (m.areas.length >= MAX_AREAS) continue;                  // no room for another area: the district is left unpainted
       const name = newName(m.areas, ga.name);
       const a = { key: [...AREA_KEYS].find((k) => !m.areas.some((x) => x.key === k)), id: newId(m.areas, name), name, colour: ga.colour,
-        budget: m.default_makeup.budget, segment_mix: clone(m.default_makeup.segment_mix), size_mix: clone(m.default_makeup.size_mix) };
+        budget: m.default_makeup.budget, middle_income: m.default_makeup.middle_income, high_income: m.default_makeup.high_income, segment_mix: clone(m.default_makeup.segment_mix), size_mix: clone(m.default_makeup.size_mix) };
       m.areas.push(a); added++;
       keyOf.set(ga.key, a.key);
     }

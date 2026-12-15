@@ -64,7 +64,7 @@ report_header <- function() {
   v <- if (length(dd)) tally$visits[dd, , , , drop = FALSE] else array(0, c(1, 1, N_OUTLETS, N_OUTCOMES))
   ours <- OURS_B[OUTLET_BRAND]
   entered <- sum(v[, , ours, ]); paid <- sum(v[, , ours, 1])
-  list(day = day, week = week_of(day), dow = DAYS[dow_of(day)], clock = clock_hm(min(clock, DAY_S)),
+  list(day = day, series_day = series_day(), series_offset = series_offset, week = week_of(day), dow = DAYS[dow_of(day)], clock = clock_hm(min(clock, DAY_S)),
        clock_s = clock, pace = P$pace, watch_speed = P$watch_speed, season_over = season_over,
        season_days = SEASON_DAYS, season_weeks = SEASON_WEEKS, days_done = days_complete(), world_version = world_version,
        share = if (sum(net)) sum(net[OURS_B]) / sum(net) else NA, sales = sum(net[OURS_B]),      # net of refunds
@@ -84,7 +84,11 @@ report_setup <- function() {
 
 # Every setting's range, label and format, for the page (sent once).
 world_schema <- function() {
-  list(fields = FIELDS, levers = LEVERS[names(LEVERS)], sizes = SIZES, ad_modes = c("pressure", "discrete"),
+  list(fields = FIELDS, income_reference = INCOME_REFERENCE,
+       weekly_income = setting("Average weekly income before segment adjustment ($)",
+         FIELDS$area$budget$min / INCOME_REFERENCE, FIELDS$area$budget$max / INCOME_REFERENCE, 0.01, "money"),
+       defaults = list(season_curve=CURVE_DEFAULTS, area=AREA_DEFAULTS, segment=PAY_DEFAULTS),
+       levers = LEVERS[names(LEVERS)], sizes = SIZES, ad_modes = c("pressure", "discrete"),
        allocations = ALLOCATIONS, map_chars = as.list(MAP_CHARS),
        replenish_rules = REPLENISH_RULES, markdown_which = MARKDOWN_WHICH, markdown_modes = MARKDOWN_MODES, weekdays = DAYS,
        floor_codes = as.list(FLOOR_CODES), floor_key = FLOOR_KEY, rack_code = RACK_CODE, category_keys = CATEGORY_KEYS,
@@ -239,7 +243,9 @@ shopper_panel <- function(h) {
   list(
     id = h, area = if (hh$area[h] > 0) AREAS$name[hh$area[h]] else "Outside every area",
     segment = SEGMENTS$name[hh$segment[h]], size = SIZES[hh$size[h]],
-    budget = hh$budget[h], budget_left = mk$budget_left[h], x = hh$x[h], y = hh$y[h],
+    economic_class = hh$economic_class[h], income_per_period = hh$income_per_period[h],
+    pay_period = hh$pay_period[h], pay_phase = hh$pay_phase[h], discretionary_share = hh$discretionary_share[h],
+    wallet_cap = hh$wallet_cap[h], budget = hh$wallet_ref[h], budget_left = mk$budget_left[h], x = hh$x[h], y = hh$y[h],
     last_brand = mk$last_brand[h], outside = P$outside, radius_km = SEGMENTS$radius_km[hh$segment[h]],
     brands = lapply(seq_len(N_BRANDS), function(k) {
       t <- tier_outlook(h, k)
@@ -298,7 +304,7 @@ report_strategy <- function(forecast = "ours") {
     s <- colSums(bd[weeks == w, , drop = FALSE]); n <- colSums(paid_days[weeks == w, , drop = FALSE])
     c(ours = sum(s[OURS_B]) / max(1, sum(n[OURS_B])), competitors = sum(s[!OURS_B]) / max(1, sum(n[!OURS_B])))
   })
-  budget <- vapply(seq_len(N_SEGMENTS), function(g) sum(mk$hh$budget[mk$hh$segment == g]), 0)
+  budget <- vapply(seq_len(N_SEGMENTS), function(g) sum(mk$budget_left[mk$hh$segment == g]), 0)
   wallet <- if (length(dd)) colSums(tally$wallet[dd, , , drop = FALSE] - tally$wallet_refunds[dd, , , drop = FALSE]) else matrix(0, N_SEGMENTS, N_BRANDS)
   wallet <- matrix(wallet, N_SEGMENTS)
   list(
@@ -311,7 +317,7 @@ report_strategy <- function(forecast = "ours") {
     receipt_history = weekly_receipt,
     online_share = I(ifelse(sales > 0, online / pmax(sales, 1e-9), NA)), has_online = I(ONLINE$on),
     return_rate = I(ifelse(units > 0, returned / pmax(units, 1), NA)), refund_rate = I(ifelse(gross > 0, refunds / pmax(gross, 1e-9), NA)),
-    wallet = lapply(seq_len(N_SEGMENTS), function(g) list(segment = SEGMENTS$name[g], budget = budget[g], spend = I(wallet[g, ]))),
+    wallet = lapply(seq_len(N_SEGMENTS), function(g) list(segment = SEGMENTS$name[g], balance = budget[g], spend = I(wallet[g, ]))),
     # Households that have bought: from our family (whatever else), or only from competitors.
     customers = list(ours = households_bought_ours(), rivals_only = ever[N_BRANDS + 1L]),
     contribution = contribution(dd),
@@ -389,7 +395,8 @@ report_offers <- function(b = 1L, k = 0L) {
   back <- returns_by_purchase()
   offers <- lapply(mine, function(i) offer_results(i, rd, detail = i == k, back = back))
   run <- Filter(function(o) o$state != "planned", offers)
-  total <- function(f) sum(vapply(run, function(o) { v <- o[[f]]; if (is.null(v) || !is.finite(v)) 0 else v }, 0))
+  total <- function(f, items=run) sum(vapply(items, function(o) { v <- o[[f]]; if (is.null(v) || !is.finite(v)) 0 else v }, 0))
+  sends <- Filter(function(o) o$from > 0, run)
   measured <- Filter(function(o) is.finite(o$extra_margin), run)
   K <- TIER_N[b]
   sp <- season_spend(rd)[, b]
@@ -397,11 +404,11 @@ report_offers <- function(b = 1L, k = 0L) {
   list(
     brand = b, selected = k, days = SEASON_DAYS, today = rd$day,
     offers = offers,
-    totals = list(planned = length(offers) - length(run), run = length(run), sent = total("sent"), held_out = total("held_out"),
+    totals = list(planned = length(offers) - length(run), run = length(run), sent = total("sent",sends), held_out = total("held_out",sends),
                   used = total("used"), send_total = total("send_total"), discount = total("discount"), refunds = total("refunds"),
                   measured = length(measured), extra_sales = sum(vapply(measured, function(o) o$extra_sales, 0)),
                   extra_margin = sum(vapply(measured, function(o) o$extra_margin, 0))),
-    loyalty = list(names = I(TIER_NAMES[[b]]), spend = I(TIER_SPEND[b, seq_len(K)]), moves = TIER_MOVES, final = season_done(),
+    loyalty = list(names = I(TIER_NAMES[[b]]), spend = I(TIER_SPEND[b, seq_len(K)]), moves = TIER_MOVES, final = series_day(days_complete()) >= LOYALTY_DAYS,
                    start = I(tabulate(tm$start, K)), now = I(tabulate(mk$tier[, b], K)), reached = I(tabulate(tm$reached, K)),
                    matrix = tm$matrix,
                    by_start = lapply(seq_len(K), function(t) I(tabulate(tm$move[tm$start == t], 3L))),
@@ -608,7 +615,7 @@ visit_story <- function(s, rd) {
 returning_items <- function(lines) {
   if (!length(lines)) return(list())
   L <- ledger_view(lines)
-  lapply(seq_along(lines), function(j) list(item = sku_text(L$sku[j], L$brand[j]), price = L$paid[j], day = L$day[j],
+  lapply(seq_along(lines), function(j) list(item = sku_text(L$sku[j], L$brand[j]), price = L$paid[j], day = series_day(L$day[j]),
                                             bought = if (L$online[j]) "online" else STORES$name[L$store[j]], reason = RETURN_REASONS[max(1L, L$reason[j])]))
 }
 
@@ -778,9 +785,9 @@ report_assortment <- function(b) {
   lines <- which(I[seq_len(ledger$n), "brand"] == b)
   L <- ledger_view(lines)
   where <- matrix(tabulate((product_of(L$sku) - 1L) * length(LINE_STATES) + line_states(L), N_PROD * length(LINE_STATES)), N_PROD, byrow = TRUE)
-  refunds <- bin_sum(product_of(L$sku), L$refund, N_PROD)
+  refunds <- stock$refund_value[b, ]
   products <- lapply(ok, function(k) list(
-    id = k, name = PROD_NAME[b, k], category = PROD_CAT[b, k], day = PROD_DAY[b, k],
+    id = k, name = PROD_NAME[b, k], category = PROD_CAT[b, k], day = series_day(PROD_DAY[b, k]),
     full_price = full[k], price = full[k] * (1 - md[k]), markdown = md[k], cost = PROD_COST[b, k],
     bought = bought[k], sold = sold[k], sold_online = sold_online[k], returned = returned[k], net_sold = net[k],
     return_rate = if (sold[k] > 0) returned[k] / sold[k] else NA, refunds = refunds[k],
@@ -800,6 +807,11 @@ report_assortment <- function(b) {
   dd <- days_so_far()
   fill <- if (length(dd) && length(rows)) rowSums(tally$size_fill[dd, rows, drop = FALSE]) / pmax(1, rowSums(tally$size_req[dd, rows, drop = FALSE])) else numeric()
   states <- colSums(where)
+  # Past the return window, units are counted by inventory rather than
+  # keeping the entire history of closed sales in the live ledger.
+  states[3L] <- sum(net) - sum(states[1:2])
+  states[5L] <- sum(stock$written_off[b, ])
+  states[4L] <- sum(returned) - states[5L]
   list(brand = b, week = week_of(max(1L, day)), day = day, products = products, categories = CATEGORIES, category_colours = CATEGORY_COLOURS,
        sells = I(cats), sizes = SIZES, states = PRODUCT_STATES, counts = as.list(table(factor(state[ok], PRODUCT_STATES))),
        availability = matrix(avail, length(cats)), fill = I(fill), stores = length(rows), online = ONLINE$on[b],
@@ -845,7 +857,7 @@ calendar_strip <- function(b) {
   mds <- which(vapply(CAL_PLAN$markdowns, function(x) x$brand == b, TRUE))
   reps <- which(vapply(CAL_PLAN$replenishment, function(x) x$brand == b, TRUE))
   tk <- cal$taken; od <- cal$orders
-  lands <- sort(unique(PROD_DAY[b, PROD_OK[b, ]]))
+  lands <- sort(unique(PROD_DAY[b, PROD_OK[b, ] & !opening_products[b, ]]))
   list(days = SEASON_DAYS, today = day,
        promotions = lapply(mine, function(k) list(name = t$name[k], from = t$from[k], to = t$to[k], depth = t$depth[k],
                                                    source = t$source[k], on = on_text(t$cover[k, ]), reach = reach_text(k))),

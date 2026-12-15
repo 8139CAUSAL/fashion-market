@@ -31,6 +31,77 @@ effective seed and any ad mode override in `world.json`. Import that file
 in Setup or use it as another run's input to replay the scenario. The
 browser and CLI use the same model files. The CLI uses season pace.
 
+## Continue a series
+
+The **world JSON** is an editable plan. A **checkpoint** saves the retail
+economy at closing time, after the last evening's updates and before the
+next morning. Keep both. Each `run` starts fresh unless you provide
+`--resume` with a previous run directory or a `.fmstate` file. Each
+completed run writes `checkpoint.fmstate` automatically.
+
+```sh
+bin/fm run worlds/default.world.json --out runs/first --seed 101 --ad-mode discrete
+bin/fm run runs/first/world.json --resume runs/first --out runs/next --stores --customers
+```
+
+For a different second period, edit a copy of `runs/first/world.json`
+or use `fm build` and pass that new plan to the second command. Each
+plan starts on local day 1, a Monday. The series continues at the previous
+`elapsed_days + 1`. Use whole weeks at intermediate boundaries to keep
+weekdays aligned. The parent supplies the seed and random stream. Keep
+the same ad mode. The CLI inherits it when the world omits `ad_mode`.
+
+- Keep the household count and population mix, map, parking, venues,
+  ordered segment, category, brand, store, product, tier and channel IDs,
+  store locations and online outlets compatible. The importer checks
+  those identities before applying state.
+- Change future plans such as prices, campaigns, promotions and
+  replenishment. Products already on sale keep their launch history,
+  stock and markdowns. Inventory in transit arrives on its original
+  schedule. Size the **initial** buy for the intended series. A second
+  plan draws on remaining stock and can sell out.
+- Each brand sends an offer ID once per series. To send a new campaign,
+  change **Offer ID** under **Setup → Offers**. An offer can end up to 182 days beyond its sending
+  period. Its original recipients, holdout, terms and unused coupons
+  survive until expiry even if the next plan omits it. Only the send
+  period pays the cost. Local reports measure the current period.
+- Paydays, ad contacts, loyalty, returns and deliveries follow elapsed
+  time. Open returns keep the original window, price, cost and seller.
+  The next morning applies the new plan to the restored state. Daily
+  tallies and completed visits remain with the run that recorded them.
+
+In the browser, finish the run and choose **Exports → Save checkpoint**.
+Keep **Setup → Export world** as the matching plan. Open **Setup →
+Continue a previous run**, select the checkpoint, edit or import the next
+plan, then click **Continue from checkpoint** and **Go**. The header
+**Setup** button always starts fresh. An imported file can be reused to
+branch another scenario.
+
+### Household economics and market demand
+
+`bin/fm schema` describes the fields, units and defaults. Existing version
+12 files acquire the following settings when loaded. The world builder,
+browser and CLI all use the same R defaults.
+
+| Control | World field | Meaning |
+| --- | --- | --- |
+| Macro world → Areas | `budget` | A 13-week apparel reference at 5%. The weekly income editor displays `budget / 0.65`. A weekly income of $1,000 corresponds to `budget = 650`. |
+| Areas and outside-area defaults | `middle_income`, `high_income` | Weekly class thresholds, initially $600 and $1,500, applied after segment and household variation. |
+| Shoppers | `segments[].budget` | Multiplier on area income. The same household keeps its individual earnings factor. |
+| Shoppers | `weekly_pay_share` | Fraction on a seven-day cycle, initially 0.5. Others are paid every 14 days. Phases are staggered. |
+| Shoppers | `discretionary_share`, `wallet_periods` | Apparel share of each pay period's income, initially 0.05. The cap is initially three of these allowances. |
+| Season | `season_curve.launch_lift`, `launch_weeks` | Initially 0.18 for the first two series weeks. A continuation can shorten the window. An ended launch stays closed. |
+| Season | `season_curve.drop_lift`, `clearance_lift` | Maximum lifts of 0.10 and 0.12, scaled to new arrivals and clearance stock. Set any lift to 0 to disable it. |
+
+A fresh household starts partway through a pay cycle with some savings.
+A continuation keeps the balance up to the new cap. Purchases and
+delivery charges debit it, while paydays and refunds credit it up to the
+cap. The shopping multiplier is `sqrt(max(0, balance / allowance))`.
+The initial brand tiers reflect the configured shares, preference and
+income. Starting status provides a floor for 90 days. Each evening from
+series day 91, the last 91 days of net merchandise spend determine each
+tier, including downgrades.
+
 ### Change household count or other inputs
 
 In **Setup → Draw your world → Macro world → Map settings**, move
@@ -94,11 +165,12 @@ for large batches or a saved run with a manifest.
 | File | Grain and meaning |
 | --- | --- |
 | `export.csv` | One day × brand in installed order, straight from `export_csv()`. The default has 455 rows and 35 columns, with two columns per configured paid channel. Brand and family are display names. |
-| `calendar.csv` | One day × active item. Includes non-neutral demand events, season launch through day 14, product drops, scheduled markdown and replenishment actions, and every active day of promotions and offers. |
+| `calendar.csv` | One day × active item. Includes non-neutral demand events, the remaining enabled launch days, new product drops, scheduled markdown and replenishment actions, and every active day of promotions and offers. |
 | `stores.csv` | One day × physical store or enabled online outlet, including idle days. `district` identifies the selling outlet's area. `:outside` and `:online` are reserved values. Online outlet IDs use `online:<brand_id>`. |
-| `transactions.csv` | One completed shopping visit or one actually refunded unit. Household IDs are local to the run. `home_district` and `district` distinguish where the household lives from where it shopped. |
+| `transactions.csv` | One completed shopping visit or one actually refunded unit. Household IDs persist within a series. `series_day` counts from its start and `economic_class` describes the household in this period. `home_district` and `district` distinguish where the household lives from where it shopped. |
 | `exposures.csv` | One realized marketing contact, labeled with its journey and eventual conversion. |
-| `manifest.json` | Source fingerprint, Git commit and clean status when available, R and NetLogoR versions, world identity, run settings, ordered brands, coverage, upgrade notes, timings and SHA-256 digests. |
+| `checkpoint.fmstate` | Compressed end-of-run state for continuation and paired replays. |
+| `manifest.json` | Parent and checkpoint hashes, `series_offset`, `elapsed_days`, source fingerprint, Git commit and clean status when available, R and NetLogoR versions, world identity, run settings, ordered brands, coverage, upgrade notes, timings and SHA-256 digests. |
 
 **Range and calendar** lets you name a promotion and apply it to a range,
 categories or products. A markdown entry records its action days. The new
@@ -117,7 +189,9 @@ draw for each offer, including any renamed offers.
 - A `refund` has positive `return_amount`, negative net, one returned unit
   and zero visits or sold units. Its day is the actual posting day. A due
   date, unsuccessful return trip or future return creates no refund row.
-  Match `sale_day, sale_visit_id` to `day, visit_id` on the purchase.
+  Match `series_offset + sale_day` and `sale_visit_id` to the purchase's
+  `series_day` and `visit_id`. Local `sale_day` can be zero (the previous
+  period's last day) or negative. Use the appropriate branch's files.
   The refunded ledger line lies in that purchase's inclusive
   `first_line_id` through `last_line_id` range. The original seller,
   channel and tier stay on the refund. `return_store_id` identifies the
@@ -128,7 +202,10 @@ draw for each offer, including any renamed offers.
   brand's online outlet.
 - Marketing spend, scheduled pressure, offer send cost and postal return
   costs stay at brand level. The season-end stock writedown is outside the
-  legacy export. No brand charge is allocated across stores or customers.
+  legacy export. The scorecard values each run as if it closed then.
+  When combining contributions across a series, count the writedown only
+  at the last close since the stock carries forward. Brand charges stay
+  separate from store and customer totals.
 
 **Reconcile before rounding.** Detail files preserve binary64 prices with
 up to 17 significant digits. A discounted item can have a fractional cent.
@@ -163,9 +240,9 @@ are `brand_display`, `paid_social` and `paid_search`. Let `x` be today's
 flight-adjusted intensity for the household's home area multiplied by its
 segment's channel response. The probability of a hit is
 `x^slope / (x^slope + half_sat^slope)`. This is a modeling assumption.
-A separate random stream keyed by seed, day, brand and channel draws at
+A separate random stream keyed by seed, series day, brand and channel draws at
 most one hit per household in household ID order. Zero spend or affinity
-gives zero new hits. Memory starts at zero and updates as
+gives zero new hits. Memory starts at zero for a fresh series and updates as
 `decay * previous + (1 - decay) * hit`. It affects shopping lift, brand
 appeal and online choice. Carry-over adds no rows. Scheduled `spend_*`
 and `pressure_*` still describe the media plan.
@@ -184,17 +261,21 @@ still open at season end has `conversion = 0`, including contacts received
 by households that never shopped. Refunds do not undo a conversion.
 Households with no touch and paid visits without a prior touch create no
 exposure rows. Use the transaction log to count all purchases.
+Journey labels close at each run boundary. The checkpoint carries ad
+memory forward. It leaves previous CSV labels untouched. For paths
+spanning runs, join contacts and purchases by series, household and
+brand in elapsed-day order, with touches before purchases each day.
 
 ## Batch and stitch
 
 Save a JSON plan as `batch.json`. Each run accepts `world`, `out` and
-optional `seed`, `ad_mode`, `stores`, `customers` and `exposures`.
+optional `resume`, `seed`, `ad_mode`, `stores`, `customers` and `exposures`.
 
 ```json
 {
   "runs": [
     {"world":"worlds/default.world.json","seed":101,"out":"runs/one","stores":true},
-    {"world":"worlds/default.world.json","seed":102,"out":"runs/two","stores":true}
+    {"world":"worlds/default.world.json","resume":"runs/one","out":"runs/two","stores":true}
   ]
 }
 ```
@@ -228,10 +309,38 @@ alignment. It prefixes each aggregate and calendar record with `run`
 It preserves the original fields and saves the plan, input manifests and
 stitched file hashes.
 
-**Each season starts afresh.** Budgets, starting loyalty, stock, word of
-mouth, demand boosts, calendar, offers and marketing memory restart.
-Stitch leaves customer, store and exposure files in their source runs.
-Keep IDs and journeys scoped to those runs.
+Each `manifest.json` records `checkpoint_sha256` for its saved boundary
+and `parent_state_sha256` for the exact checkpoint imported (null on a
+fresh run). Batch resolves parents before children even if the plan lists
+them out of order. It rejects cycles. Stitch verifies the parent hash,
+elapsed days and seed at each link. A plan containing only independent
+fresh runs produces a warning and `series_mode: independent`. Stitch
+leaves the source checkpoints and all detail CSVs in their own directories.
+
+### Paired replays
+
+For an intervention beginning in period two, save the following batch
+plan alongside your edited `alternative.json` and the other world files.
+Only the initial run sets the seed. Base and alternative import the same
+pre-change state. Their third periods use the same plan but each follows
+its own second period.
+
+```json
+{
+  "runs": [
+    {"world":"first.json","out":"runs/start","seed":101},
+    {"world":"second.json","out":"runs/base2","resume":"runs/start"},
+    {"world":"alternative.json","out":"runs/alt2","resume":"runs/start"},
+    {"world":"third.json","out":"runs/base3","resume":"runs/base2"},
+    {"world":"third.json","out":"runs/alt3","resume":"runs/alt2"}
+  ]
+}
+```
+
+Run with `bin/fm batch paired.json --jobs 2`. Stitch `start, base2, base3`
+and `start, alt2, alt3` separately, using each run's directory path. Paid
+contacts use the same keyed random draws across branches. Shopping draws
+start from the same saved stream and can diverge as behaviour changes.
 
 ## Verification and runtime parity
 
@@ -239,7 +348,8 @@ Keep IDs and journeys scoped to those runs.
 Rscript tools/test-fashion.R
 Rscript tools/test-fashion.R 91 5
 Rscript tools/test-fm.R --full
-node tools/test-browser.mjs --exports
+Rscript tools/test-series.R
+node tools/test-browser.mjs --exports --native-checkpoints
 ```
 
 The CLI test covers both modes and all eight recording combinations,
@@ -252,7 +362,10 @@ The browser test uses Chromium and Playwright. Add
 `--webr=/path/to/webr/dist` for a local webR 0.6.0 package. It reopens
 a draft with two empty selections and an overlapping markdown, repairs
 the entries through the editor, downloads all five CSVs and reconciles
-the customer, outlet and brand data in the same webR session.
+the customer, outlet and brand data before and after a continuation.
+The optional `--native-checkpoints` test also requires the native CLI.
+The series tests compare a split run with an uninterrupted fortnight,
+track pending obligations and verify branch ancestry.
 
 To repeat the browser comparison, export the default world as
 `browser-default.json` in a fresh app session. Press Setup and run at day
@@ -262,38 +375,11 @@ speed to the end. Save Export CSV as `browser.csv`.
 bin/fm run browser-default.json --out runs/repeat-a
 bin/fm run browser-default.json --out runs/repeat-b
 cmp runs/repeat-a/export.csv runs/repeat-b/export.csv
-head -36 runs/repeat-a/export.csv > first.csv
-bin/fm compare first.csv tools/.cache/baseline/day7.csv
 bin/fm compare browser.csv runs/repeat-a/export.csv > parity.csv
 ```
 
-The seven-day reference is a local pre-change capture from the original
-91-day season stopped after day seven. A fresh checkout needs its own
-reference for that command.
-
-On this Mac, native R 4.5.3 with NetLogoR 1.0.6, jsonlite 2.0.0,
-data.table 1.18.6.1 and digest 0.6.39 passed both original suites
-(119 and 120 checks). The offline NetLogoR library from the bundled
-image reports a build under R 4.6.0. The default 24,000-household,
-seed-1 run reconciled 290,355 events to 2,093 outlet days and 455 brand
-days. Both native replays matched the original full export byte for byte
-and the first seven days matched by value. The native CSV SHA-256 was
-`109059e9d6c56907ac4231eadb5bfc03fd4fb93becc9496dd785305def128628`.
-
-Chromium running webR 0.6.0 at day speed matched all counts. Of 15,925
-cells, 12 differed by exactly one cent, all for Ours. The unrounded
-native outlet sums were within 0.0000001 of a half-cent boundary for
-each. The table gives the browser amount minus the native amount.
-
-| Day | Fields | Difference |
-| --- | --- | --- |
-| 9 | `store_gross_sales`, `store_net_sales` | +0.01 |
-| 11 | `net_sales` | −0.01 |
-| 12 | `online_gross_sales`, `net_sales`, `online_net_sales` | +0.01 |
-| 16 | `gross_sales`, `online_gross_sales`, `net_sales`, `online_net_sales` | −0.01 |
-| 19 | `gross_sales` | −0.01 |
-| 52 | `cost_of_goods` | +0.01 |
-
-`fm compare` returns 1 for these differences. **Keep all files for one
-analysis on the same runtime.** For attribution and reconciled detail,
-use the native run's own aggregate.
+The replenishing wallet and rolling loyalty rules change simulation
+results. Capture a new reference when comparing versions. Use the same
+runtime for both branches of a comparison because floating-point rounding
+can vary between native R and webR. Reconcile each detail export against
+its own run's aggregate.

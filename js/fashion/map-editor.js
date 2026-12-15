@@ -772,7 +772,21 @@ export class MapEditor {
     const a = m.areas.find((x) => x.id === this.area);
     const mk = a ?? m.default_makeup;
     const nameField = a ? textField({ label: "Name", value: a.name, onChange: (v) => { this.world.edit(() => { a.name = v; }); this.areaLabels = null; this.#renderAreas(); this.#renderPalette(); this.editor.draw(); } }) : null;
-    const budget = settingLever(schema.fields.area.budget, { value: mk.budget, onChange: (v) => this.world.edit(() => { mk.budget = v; }) });
+    const ref = schema.income_reference;
+    const limits = schema.weekly_income;
+    // The displayed income is in cents. Clamp the converted value too,
+    // so rounding a boundary never puts the saved reference out of range.
+    const bounds = schema.fields.area.budget;
+    const budget = numberField({ label: limits.label, value: +(mk.budget / ref).toFixed(2),
+      min: +limits.min.toFixed(2), max: +limits.max.toFixed(2), step: limits.step,
+      onChange: (v) => this.world.edit(() => {
+        mk.budget = Math.max(bounds.min, Math.min(bounds.max, +(v * ref).toFixed(6)));
+      }) });
+    const bands = ["middle_income", "high_income"].map((k) => {
+      const field = schema.fields.area[k];
+      return numberField({ label: field.label, min: field.min, max: field.max, value: mk[k],
+        onChange: (v) => this.world.edit(() => { mk[k] = v; }) }).root;
+    });
     const mixBlock = (what, keys, labels) => {
       const total = el("span", { class: "sub" });
       const showTotal = () => { const s = keys.reduce((acc, k) => acc + (mk[what][k] ?? 0), 0); total.textContent = `adds up to ${fmt.pct(s, 1)}`; total.classList.toggle("bad", Math.abs(s - 1) > 0.005); };
@@ -785,8 +799,10 @@ export class MapEditor {
     this.areasCard.body.replaceChildren(list, el("div", { class: "row" }, add),
       el("div", { class: "area-detail", vars: { "--area": a?.colour ?? "transparent" } },
         el("div", { class: "area-head" }, el("h3", { text: a ? a.name : "Households outside every area" }), who ? el("span", { class: "sub", text: who }) : null),
-        el("p", { class: "note", text: a ? "The households living on this area's tiles: their budget, and the shares of each segment and size. Paint the area on the map with the Areas layer." : "The make-up of the households living outside every painted area." }),
+        el("p", { class: "note", text: a ? "The households living on this area's tiles: their weekly income, and the shares of each segment and size. Paint the area on the map with the Areas layer." : "The make-up of the households living outside every painted area." }),
         nameField?.root, budget.root,
+        el("div", { class: "two" }, ...bands),
+        el("p", { class: "note", text: "Households below the middle threshold have low income. Set the pay schedule, apparel share and wallet cap in Shoppers." }),
         mixBlock("segment_mix", d.segments.map((s) => s.id), d.segments.map((s) => s.name)),
         mixBlock("size_mix", schema.sizes, schema.sizes)));
     this.areaName = nameField;
@@ -801,7 +817,7 @@ export class MapEditor {
     const base = m.areas.find((x) => x.id === this.area) ?? m.default_makeup;
     const name = newName(m.areas, "New area");
     const hue = (m.areas.length * 67) % 360;
-    const area = { key, id: newId(m.areas, name), name, colour: hslHex(hue, 45, 85), budget: base.budget,
+    const area = { key, id: newId(m.areas, name), name, colour: hslHex(hue, 45, 85), budget: base.budget, middle_income: base.middle_income, high_income: base.high_income,
       segment_mix: clone(base.segment_mix), size_mix: clone(base.size_mix) };
     this.editor.record();
     this.world.edit(() => { m.areas.push(area); });

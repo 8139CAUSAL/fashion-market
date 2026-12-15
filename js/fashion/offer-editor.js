@@ -85,7 +85,7 @@ export class OfferEditor {
     if (!b.calendar.offers.length) { this.gantt.replaceChildren(el("p", { class: "empty", text: `${b.name} sends no offers. Add one to put it on the calendar.` })); return; }
     const bad = new Set(this.problems.map((p) => p.path.match(/calendar\.offers\[(\d+)\]/)).filter(Boolean).map((m) => Number(m[1]) - 1));
     const rows = b.calendar.offers.map((e, i) => ({ label: e.name, colour: b.colour, bars: Number.isInteger(e.from) && Number.isInteger(e.to) && e.from <= e.to
-      ? [{ key: i, name: e.name, from: e.from, to: e.to, depth: e.depth, colour: b.colour, bad: bad.has(i), note: offerText(e, b, d) }] : [] }));
+      ? [{ key: i, name: e.name, from: e.from, to: Math.min(e.to, d.season_days), depth: e.depth, colour: b.colour, bad: bad.has(i), note: offerText(e, b, d) }] : [] }));
     drawCalendar(this.gantt, { days: d.season_days, rows, selected: this.selected, onSelect: (k) => { this.selected = k; this.#drawGantt(); this.#renderEntry(); } });
   }
 
@@ -99,11 +99,13 @@ export class OfferEditor {
     const count = el("p", { class: "note" });
     const say = () => { line.textContent = offerText(e, b, d); count.textContent = this.#estimate(e, b); };
     const edit = (fn, panel = false) => { this.#edit(fn); if (panel) this.#renderEntry(); else say(); };
-    const day = (k, label) => numberField({ label, value: e[k], min: 1, max: d.season_days, onChange: (v) => edit(() => { e[k] = Math.round(v); }) }).root;
+    const day = (k, label) => numberField({ label, value: e[k], min: 1, max: d.season_days + (k === "to" ? this.world.schema.fields.season.days.max : 0), onChange: (v) => edit(() => { e[k] = Math.round(v); }) }).root;
     const lev = (k, label) => settingLever(F[k], { label, value: e[k], onChange: (v) => edit(() => { e[k] = v; }) }).root;
     const parts = [el("div", { class: "entry-kind", text: "Offer" }),
       textField({ label: "Name", value: e.name, maxLength: 60, onChange: (v) => edit(() => { e.name = v; }) }).root,
-      el("div", { class: "two" }, day("from", "First day (sent)"), day("to", "Last day (good until)")),
+      textField({ label: "Offer ID", value: e.id, maxLength: 40, onChange: (v) => edit(() => { e.id = v; }) }).root,
+      el("p", { class: "note", text: "A brand sends each ID once per series. Give a new send a new ID. Existing coupons keep their original terms until expiry." }),
+      el("div", { class: "two" }, day("from", "First day (sent)"), day("to", "Expiry day (can extend into the next run)")),
       lev("depth"),
       numberField({ label: F.send_cost.label, value: e.send_cost, min: F.send_cost.min, max: F.send_cost.max, step: F.send_cost.step, onChange: (v) => edit(() => { e.send_cost = v; }) }).root,
       lev("audience", "Audience: of the households it reaches, drawn at random"), lev("holdout", "Held out: of the audience, sent nothing")];

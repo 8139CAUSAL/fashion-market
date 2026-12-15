@@ -1,6 +1,11 @@
 // Run in the disposable Chromium context created by test-browser.mjs --exports.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export async function testExports(page) {
   const button = (name) => page.getByRole("button", { name, exact: true });
@@ -14,6 +19,7 @@ export async function testExports(page) {
   await page.click("#btn-exports");
   assert.ok(await button("stores.csv").isDisabled());
   assert.ok(await button("exposures.csv").isDisabled());
+  assert.ok(await button("Save checkpoint").isDisabled());
   assert.ok((await download("calendar.csv")).length > 1);
   await button("Ad settings").click();
   await button("Household ads").click();
@@ -120,18 +126,21 @@ export async function testExports(page) {
   // Reconcile the actual downloads in the same webR session. This also
   // tests CSV parsing at fractional cents without crossing R runtimes.
   const reconcile = await readFile(new URL("fm-reconcile.R", import.meta.url), "utf8");
-  const assignments = [["export", totals], ["stores", stores], ["transactions", tx]].map(([name, lines]) =>
-    `writeLines(${JSON.stringify(lines.join("\n"))}, file.path(dir, "${name}.csv"))`);
-  const code = `local({
-    ${reconcile}
-    dir <- tempfile()
-    dir.create(dir)
-    on.exit(unlink(dir, recursive=TRUE))
-    ${assignments.join("\n")}
-    check_exports(dir)
-    TRUE
-  })`;
-  await page.evaluate((code) => window.fashion.client.request("EVAL", { code }), code);
+  const verify = async (totals, stores, tx) => {
+    const assignments = [["export", totals], ["stores", stores], ["transactions", tx]].map(([name, lines]) =>
+      `writeLines(${JSON.stringify(lines.join("\n"))}, file.path(dir, "${name}.csv"))`);
+    const code = `local({
+      ${reconcile}
+      dir <- tempfile()
+      dir.create(dir)
+      on.exit(unlink(dir, recursive=TRUE))
+      ${assignments.join("\n")}
+      check_exports(dir)
+      TRUE
+    })`;
+    await page.evaluate((code) => window.fashion.client.request("EVAL", { code }), code);
+  };
+  await verify(totals, stores, tx);
   console.log("Downloaded visits, refunds, outlet totals and brand totals reconciled in webR");
   const paths = await download("exposures.csv");
   for (const channel of ["email_offer", "brand_display", "paid_social", "paid_search"]) {
@@ -140,6 +149,68 @@ export async function testExports(page) {
   assert.ok(paths.some((row) => row.endsWith(",0,,")));
   assert.ok(paths.some((row) => /,1,\d+,\d+$/.test(row)));
   assert.deepEqual(await download("exposures.csv"), paths);
+  const [state] = await Promise.all([page.waitForEvent("download"), button("Save checkpoint").click()]);
+  await page.click("#tab-btn-setup");
+  await page.locator(".series-controls summary").click();
+  await page.getByLabel("Select checkpoint").setInputFiles(await state.path());
+  await page.click('[data-section="macro"]');
+  await page.locator(".area-row .linkish").first().click();
+  const income = page.getByLabel("Average weekly income before segment adjustment ($)", { exact: true });
+  const changeIncome = async (amount, ref) => {
+    await income.fill(amount);
+    await income.dispatchEvent("change");
+    assert.equal(await page.evaluate(() => JSON.parse(window.fashion.world.text()).macro.areas[0].budget), ref);
+  };
+  await changeIncome("0", 50);
+  await changeIncome("10000", 5000);
+  await changeIncome("1000", 650);
+  assert.equal(await page.getByLabel("Middle income starts at ($/week)", { exact: true }).inputValue(), "600");
+  console.log("Area income limits and weekly conversion round-trip in world JSON");
+  await page.click('[data-section="shoppers"]');
+  const cap = page.getByLabel("Wallet cap (pay periods)", { exact: true }).first();
+  await cap.fill("4");
+  await cap.dispatchEvent("change");
+  assert.equal(await page.evaluate(() => window.fashion.world.draft.segments[0].wallet_periods), 4);
+  await page.click('[data-section="season"]');
+  await page.getByLabel("Launch duration (weeks)", { exact: true }).first().fill("1");
+  await page.getByLabel("Launch duration (weeks)", { exact: true }).first().dispatchEvent("change");
+  await button("Continue from checkpoint").click();
+  await page.waitForFunction(() => window.fashion.header.series_day === 8);
+  await page.click("#btn-exports");
+  const nextCalendar = await download("calendar.csv");
+  assert.ok(!nextCalendar.some((row) => /season_launch|,"drop",|,"offer",/.test(row)));
+  await page.selectOption("#speed", "day");
+  await page.click("#btn-run");
+  await page.waitForFunction(() => window.fashion.seasonOver, null, { timeout: 120000 });
+  assert.equal(await page.evaluate(() => window.fashion.header.series_day), 14);
+  const after = await download("transactions.csv");
+  const saleDay = after[0].replaceAll('"', "").split(",").indexOf("sale_day");
+  assert.ok(after.slice(1).some((line) => line.includes("refund") && Number(line.split(",")[saleDay]) <= 0));
+  await verify(await download("Export daily results (CSV)"), await download("stores.csv"), after);
+  assert.ok(!(await download("exposures.csv")).some((line) => line.includes("email_offer")));
+  console.log("Checkpoint restored with a new cap, days 8–14 reconciled, prior sales refunded without repeat sends");
+  // Optional because the default browser suite needs no native R installation.
+  if (process.argv.includes("--native-checkpoints")) {
+    const dir = await mkdtemp(join(tmpdir(), "fm-transfer-"));
+    try {
+      const plan = join(dir, "plan.json");
+      const run = join(dir, "native");
+      await writeFile(plan, await page.evaluate(() => window.fashion.world.text()));
+      await promisify(execFile)(fileURLToPath(new URL("../bin/fm", import.meta.url)),
+        ["run", plan, "--resume", await state.path(), "--out", run, "--customers"]);
+      const manifest = JSON.parse(await readFile(join(run, "manifest.json"), "utf8"));
+      assert.equal(manifest.series_offset, 7);
+      assert.equal(manifest.elapsed_days, 14);
+      await page.click("#tab-btn-setup");
+      await page.getByLabel("Select checkpoint").setInputFiles(join(run, "checkpoint.fmstate"));
+      await button("Continue from checkpoint").click();
+      await page.waitForFunction(() => window.fashion.header.series_day === 15);
+      await page.click("#btn-exports");
+      console.log("webR checkpoint resumed in native R and transferred back to Chromium at day 15");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
   await button("Ad settings").click();
   await button("Shared pressure").click();
   await page.evaluate(() => window.fashion.setupSeason());

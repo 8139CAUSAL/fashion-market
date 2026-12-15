@@ -19,6 +19,12 @@ SEASON_DAYS <- 91L                 # the season's length: the world's (world_ins
 SEASON_WEEKS <- 13L                # ... and its weeks, the last one maybe short
 DEMAND_EVENT <- rep(1, SEASON_DAYS)  # each day's demand multiplier, from the world's demand events (world_install sets it)
 MAX_SEASON_DAYS <- 182
+LOYALTY_DAYS <- 91L
+CURVE_DEFAULTS <- list(launch_lift=0.18, launch_weeks=2L, drop_lift=0.10, clearance_lift=0.12)
+# Existing area budgets describe thirteen weeks of apparel at a 5% share.
+INCOME_REFERENCE <- 13 * 0.05
+AREA_DEFAULTS <- list(middle_income=600, high_income=1500)
+PAY_DEFAULTS <- list(weekly_pay_share=0.5, discretionary_share=0.05, wallet_periods=3L)
 DAYS <- c("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 HOURLY <- c(4, 7, 10, 12, 12, 11, 11, 11, 12, 10)        # % of a day's visits arriving in each hour from 10:00
 DOW_TRAFFIC <- c(0.8, 0.8, 0.85, 0.9, 1.1, 1.6, 1.15)   # Monday to Sunday
@@ -134,7 +140,11 @@ FIELDS <- list(
     grudge_w = setting("Weight of a bad visit", 0, 3, 0.1, "num1"),
     wom = setting("Word of mouth", 0, 1.5, 0.05, "num2"),
     outside = setting("Appeal of staying home", 0, 5, 0.1, "num1")),
-  season = list(days = setting("Season length (days)", 7, MAX_SEASON_DAYS, 1, "int")),
+  season = list(days = setting("Season length (days)", 7, MAX_SEASON_DAYS, 1, "int"),
+                launch_lift = setting("Launch lift", 0, 1, 0.01, "pct"),
+                launch_weeks = setting("Launch duration (weeks)", 0, 26, 1, "int"),
+                drop_lift = setting("Maximum product-drop lift", 0, 1, 0.01, "pct"),
+                clearance_lift = setting("Maximum clearance lift", 0, 1, 0.01, "pct")),
   # A demand event's strength is a signed fold change of the day's demand
   # (world.R, demand_multipliers): 1.3 is x1.3, -2 is /2; 1 and -1 are no
   # change, and nothing lies between them. A ramp walks from its start to
@@ -194,7 +204,7 @@ FIELDS <- list(
     holdout = setting("Held out: of the audience, sent nothing", 0, 0.9, 0.01, "pct")),
   tier = list(
     share = setting("Share", 0, 1, 0.01, "pct"),
-    spend = setting("Season spend to reach ($)", 0, 1e5, 1, "money"),
+    spend = setting("Net spend over 91 days to reach ($)", 0, 1e5, 1, "money"),
     pull = setting("Pull", -2, 3, 0.1, "num1"),
     price = setting("Price sensitivity", 0, 2, 0.05, "num2"),
     memory = setting("Memory of bad visits", 0, 2, 0.05, "num2"),
@@ -210,7 +220,10 @@ FIELDS <- list(
     browse = setting("Seconds at a rack", 60, 900, 10, "int"),
     patience = setting("Patience in a queue (s)", 30, 1800, 10, "int"),
     max_ahead = setting("Longest queue joined", 1, 20, 1, "int"),
-    budget = setting("Budget (times the area's)", 0.2, 4, 0.05, "num2"),
+    budget = setting("Income (times the area's)", 0.2, 4, 0.05, "num2"),
+    weekly_pay_share = setting("Paid weekly (rest fortnightly)", 0, 1, 0.05, "pct"),
+    discretionary_share = setting("Income for apparel", 0.005, 1, 0.005, "pct1"),
+    wallet_periods = setting("Wallet cap (pay periods)", 1, 12, 1, "int"),
     online = setting("Taste for shopping online", -3, 3, 0.1, "num1"),
     returns = setting("Tendency to return", 0, 3, 0.05, "num2"),
     car_share = setting("Households with a car", 0, 1, 0.01, "pct")),
@@ -232,7 +245,9 @@ FIELDS <- list(
     level_s = setting("Driving up or down a level (s)", 0, 600, 5, "int"),
     transfer_s = setting("From the space to the pedestrian exit (s)", 0, 1800, 5, "int")),
   venue_plan = list(cell_m = setting("Metres per plan cell", 1, 25, 1, "int")),
-  area = list(budget = setting("Season budget ($, average)", 50, 5000, 10, "int")),
+  area = list(budget = setting("13-week apparel reference ($ at 5%)", 50, 5000, 1, "money"),
+              middle_income = setting("Middle income starts at ($/week)", 1, 50000, 10, "money"),
+              high_income = setting("High income starts at ($/week)", 2, 100000, 10, "money")),
   response = list(shop = setting("Lift in shopping", -0.9, 3, 0.05, "num2"), appeal = setting("Pull", -2, 3, 0.05, "num2")),
   # Marketing (marketing.R). The world defines each market-wide channel's
   # response curve, carry-over, lift in shopping and pull toward stores or

@@ -2,7 +2,7 @@
 # and the final day. The next day's opening has already run on most calls.
 fm_recorder <- function(a,dir) {
   last <- 0L
-  first <- 1L
+  first <- ledger$prior + 1L
   outlets <- if (isTRUE(a$stores) || isTRUE(a$customers)) fm_outlets()
   if (isTRUE(a$exposures)) paths <- fm_paths(dir)
   close_day <- function(closed) {

@@ -97,7 +97,7 @@ export class MarketTab {
     shopper.body.append(this.shopperBox);
     top.append(el("div", { class: "grid" }, this.promoPanel.root, shopper.root), mapCard.root);
     // That household's ledger: what it bought, paid and returned.
-    this.ledgerCard = card("What the household bought, and returned", { sub: "every item this season, newest first" });
+    this.ledgerCard = card("What the household bought, and returned", { sub: "totals for this run · earlier purchases with open obligations shown for reference" });
     this.ledgerBox = el("div");
     this.ledgerCard.body.append(this.ledgerBox);
     this.ledgerCard.root.hidden = true;
@@ -328,7 +328,8 @@ export class MarketTab {
     const out = order.filter((b) => !s.brands[b.index - 1].in_reach && !s.brands[b.index - 1].sells_nothing).map((b) => b.name);
     const lines = [
       el("div", { class: "stat-sub" }, `Household #${s.id} · ${s.segment} · ${s.area} · size ${s.size}`),
-      el("div", { class: "stat-sub" }, `Budget left ${fmt.money(s.budget_left)} of ${fmt.money(s.budget)} · last bought from ${s.last_brand ? this.app.brandName(s.last_brand) : "no one yet"}`),
+      el("div", { class: "stat-sub" }, `${s.economic_class} income · ${fmt.money(s.income_per_period)} every ${s.pay_period} days · ${fmt.money(s.budget)} for apparel`),
+      el("div", { class: "stat-sub" }, `Wallet ${fmt.money(s.budget_left)} of ${fmt.money(s.wallet_cap)} · last bought from ${s.last_brand ? this.app.brandName(s.last_brand) : "no one yet"}`),
       el("div", { class: "stat-sub" }, `${s.reach.n} store${s.reach.n === 1 ? "" : "s"} within its ${fmt.num1(s.radius_km)} km radius${s.reach.online.length ? `, and ${s.reach.online.join(", ")} online (⌂: online is its best choice there)` : ""}${out.length ? ` · out of reach: ${out.join(", ")}` : ""}${nothing.length ? ` · selling nothing they like: ${nothing.join(", ")}` : ""}`),
       el("div", { class: "tier-chips" }, ...order.map((b) => el("span", { class: "chip", vars: { "--brand": brandVar(b.index) }, title: `Loyalty tier with ${b.name}` },
         el("i", { class: "dot" }), `${b.name}: ${s.brands[b.index - 1].tier}`))),

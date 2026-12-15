@@ -28,7 +28,7 @@ fm_manifest <- function(dir) {
 }
 
 fm_files <- function(flags) {
-  c("world.json","export.csv","calendar.csv",if (isTRUE(flags$stores)) "stores.csv",
+  c("world.json","export.csv","calendar.csv","checkpoint.fmstate",if (isTRUE(flags$stores)) "stores.csv",
     if (isTRUE(flags$customers)) "transactions.csv",if (isTRUE(flags$exposures)) "exposures.csv")
 }
 
@@ -42,7 +42,12 @@ fm_verify <- function(dir, m) {
   }, TRUE))
   if (!intact || !run) return(intact)
   w <- fm_parse(file.path(dir,"world.json"))
-  identical(m$identity$world_sha256,m$sha256[["world.json"]]) &&
+  identical(m$checkpoint_sha256,m$sha256[["checkpoint.fmstate"]]) &&
+    identical(m$parent_state_sha256,m$identity$parent_state_sha256) &&
+    identical(m$series_offset,m$identity$series_offset) &&
+    isTRUE(m$elapsed_days == m$series_offset + m$season_days) &&
+    isTRUE((m$series_offset==0L) == is.null(m$parent_state_sha256)) &&
+    identical(m$identity$world_sha256,m$sha256[["world.json"]]) &&
     identical(m$identity$source,m$source$sha256) && identical(m$identity$commit,m$source$commit) &&
     identical(m$identity$flags,m$flags) && identical(m$seed,w$seed) &&
     identical(m$brands,lapply(w$brands,function(b) b[c("id","name")])) &&

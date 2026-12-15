@@ -81,21 +81,21 @@ export class Inspector {
     if (s.trip) {
       out.push(el("div", { class: "kv" }, row("In the store", fmt.mins(s.in_store_s))),
         el("h3", { class: "setup-heading", text: "Bringing back" }),
-        el("ul", { class: "plain" }, ...s.returning.map((b) => el("li", { text: `${b.item} · ${fmt.money2(b.price)}, bought ${b.bought} on day ${b.day}: ${b.reason}` }))));
+        el("ul", { class: "plain" }, ...s.returning.map((b) => el("li", { text: `${b.item} · ${fmt.money2(b.price)}, bought ${b.bought} on series day ${b.day}: ${b.reason}` }))));
     } else {
       out.push(el("div", { class: "kv" },
         row("In the store", fmt.mins(s.in_store_s)),
-        row("Budget left", `${fmt.money(s.budget_left)} of ${fmt.money(s.budget)}`),
+        row("Wallet at this stop", `${fmt.money(s.budget_left)} of ${fmt.money(s.budget)}`),
         row("Still to browse", s.racks_left.length ? s.racks_left.join(", ") : "nothing: heading on")));
       out.push(el("h3", { class: "setup-heading", text: "Basket" }),
         s.basket.length ? el("ul", { class: "plain" }, ...s.basket.map((b) => el("li", { text: `${b.item} · ${fmt.money2(b.price)}` }))) : el("p", { class: "note", text: "Empty." }));
     }
     // Their head.
     const t = s.tier;
-    const moves = [`${fmt.money2(t.spend)} spent this season`];
+    const moves = [`${fmt.money2(t.spend)} net spend over the last 91 days`];
     if (t.top) moves.push("at the top of the ladder");
     else moves.push(`${fmt.money2(t.to_next)} more to reach ${t.next_name}`);
-    if (t.keep_spend > 0) moves.push(t.requalified ? `re-qualified for ${t.started}` : `${fmt.money2(t.keep_spend - t.spend)} more to keep ${t.started}, where the season started`);
+    if (t.keep_spend > 0) moves.push(t.requalified ? `re-qualified for ${t.started}` : `${fmt.money2(t.keep_spend - t.spend)} more to keep ${t.started}, the initial tier`);
     out.push(el("h3", { class: "setup-heading", text: "Their head" }),
       el("div", { class: "kv" },
         row("Why they came", s.trip ? "To return what they bought" : s.reasons.length ? capital(s.reasons.join(" and ")) : "Nothing stood out: a random draw of taste"),
@@ -104,7 +104,7 @@ export class Inspector {
         row("Offers held", s.offers.length ? s.offers.map((o) => `${possessive(o.brand)} ${o.name}, ${fmt.pct(o.depth)} off until day ${o.until}${o.good_here ? " (good here)" : ""}`).join("; ") : "none")));
     out.push(el("h3", { class: "setup-heading", text: "Thoughts" }),
       this.#thoughts(s));
-    out.push(el("h3", { class: "setup-heading", text: "Their household's season" }), ledgerView(s.ledger, this.app, { compact: true }));
+    out.push(el("h3", { class: "setup-heading", text: "Household activity this run" }), ledgerView(s.ledger, this.app, { compact: true }));
     out.push(el("button", { type: "button", class: "btn small", text: `Their household (#${s.household}) on the Market tab`, onclick: () => this.onHousehold?.(s.household) }));
     return out;
   }

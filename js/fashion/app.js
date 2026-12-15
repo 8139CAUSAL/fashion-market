@@ -124,9 +124,9 @@ class App {
     return this.client.request("VIEW", partial).catch((e) => this.error("The view couldn't update", e));
   }
   async exportCsv(kind = "export") {
-    const csv = await this.client.request("EXPORT", { kind });
+    const csv = kind === "checkpoint" ? await this.client.request("CHECKPOINT") : await this.client.request("EXPORT", { kind });
     const blob = csv instanceof Blob ? csv : new Blob([csv], { type: "text/csv" });
-    const name = kind === "export" ? `fashion-market-season-day-${this.header?.days_done ?? 0}.csv` : `${kind}.csv`;
+    const name = kind === "checkpoint" ? `fashion-market-day-${this.header.series_day}.fmstate` : kind === "export" ? `fashion-market-season-day-${this.header?.days_done ?? 0}.csv` : `${kind}.csv`;
     const a = el("a", { href: URL.createObjectURL(blob), download: name });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -135,11 +135,11 @@ class App {
   // Setup: a new season, in the draft world when it holds changes that
   // wait for Setup. If R finds problems, it isn't installed: the Setup tab
   // lists them and the season goes on.
-  async setupSeason() {
+  async setupSeason(checkpoint = null) {
     const pending = this.world.pending;
     let result;
     try {
-      result = await this.client.request("SETUP", pending ? { world: this.world.text() } : {});
+      result = await this.client.request("SETUP", pending || checkpoint ? { world: this.world.text(), checkpoint } : {});
     } catch (e) { this.error("Setup failed", e); return; }
     if (result?.ok === false) {
       this.tabs.setup.showProblems(result.problems, "Setup didn't start this world. Until these are fixed, the season goes on in the world set up before.");
@@ -147,6 +147,10 @@ class App {
       return;
     }
     this.tabs.setup.showProblems([]);
+    if (checkpoint) {
+      this.world.edit((w) => { w.seed = this.world.installed.seed; });
+      this.banner("Resumed checkpoint", `Series day ${this.header.series_day} is ready. Press Go to continue.`);
+    }
     if (result?.notes?.length) this.announceNotes("The world set up was converted to this version of the model", result.notes);
   }
 
@@ -352,7 +356,7 @@ class App {
     const n = this.world.pending;
     const b = $("#btn-setup");
     b.classList.toggle("has-changes", n > 0);
-    b.title = n ? `Start the season in the world on the Setup tab (${n} change${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for Setup)` : "Start the season from the settings on the Setup tab";
+    b.title = n ? `Start fresh from the world on the Setup tab (${n} change${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for Setup)` : "Start fresh. To restore a checkpoint, open Continue a previous run on the Setup tab.";
     $("#setup-changes").textContent = n ? String(n) : "";
     $("#setup-changes").hidden = !n;
   }
@@ -385,7 +389,7 @@ class App {
     if (document.activeElement !== speed) speed.value = h.pace === "watch" ? String(h.watch_speed) : "day";
     const clock = h.pace === "watch" || h.clock_s > 0 ? h.clock : "";
     const t = $("#clock-text");
-    t.replaceChildren(`Week ${Math.min(h.season_weeks, h.week)} · ${h.dow} `, el("span", { text: h.season_over ? "season over" : clock || "day " + h.day }));
+    t.replaceChildren(h.series_offset ? `Day ${h.series_day} · ` : "", `Week ${Math.min(h.season_weeks, h.week)} · ${h.dow} `, el("span", { text: h.season_over ? "season over" : clock || "day " + h.day }));
     const frac = (h.days_done + (h.pace === "watch" ? Math.min(1, h.clock_s / 36000) : 0)) / h.season_days;
     $("#season-bar").style.width = `${(100 * Math.min(1, frac)).toFixed(1)}%`;
     const tiles = $("#headline");

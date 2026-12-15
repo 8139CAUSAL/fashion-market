@@ -98,7 +98,7 @@ coupon_spent <- function(h, k) {
     slot <- ofr$slot[[kk]]
     if (is.null(slot)) next
     hs <- h[k == kk]
-    ofr$used[[kk]][slot[hs]] <<- day
+    ofr$used[[kk]][slot[hs]] <<- series_day()
   }
   h <- unique(h)
   n <- length(h); B <- N_BRANDS
@@ -168,7 +168,7 @@ offers_evening <- function() {
   used <- paid[d$coupon_from[paid] > 0L]
   for (k in unique(d$coupon_from[used])) {
     h <- d$hh[used[d$coupon_from[used] == k]]
-    ofr$used[[k]][ofr$slot[[k]][h]] <<- day
+    ofr$used[[k]][ofr$slot[[k]][h]] <<- series_day()
   }
   rows <- offer_buys(d, paid, day)
   n <- ofr$n_buys; r <- dim(rows)[1L]
@@ -232,10 +232,10 @@ diff_ci <- function(x, a, b) {
 returns_by_purchase <- function() {
   if (!ledger$n) return(NULL)
   I <- ledger$i[seq_len(ledger$n), , drop = FALSE]
-  r <- which(I[, "ret_day"] > 0L)
+  r <- which(I[, "ret_day"] > 0L & I[, "day"] > 0L)
   if (!length(r)) return(NULL)
   paid <- ledger$m[r, "paid"]
-  cost <- PROD_COST[cbind(I[r, "brand"], product_of(I[r, "sku"]))] * (I[r, "fate"] == FATE_RESTOCK)
+  cost <- ledger$m[r, "cost"] * (I[r, "fate"] == FATE_RESTOCK)
   agg <- rowsum(cbind(paid, paid - cost), purchase_key(I[r, "hh"], I[r, "day"], I[r, "brand"]))
   list(key = as.numeric(rownames(agg)), refund = agg[, 1], margin = agg[, 2])
 }
@@ -289,17 +289,17 @@ offer_results <- function(k, rd = report_day(), detail = FALSE, back = returns_b
   at <- .rowSums(per[, good, drop = FALSE], m, sum(good))
   spend <- diff_ci(at, sent, held); gm <- diff_ci(margin, sent, held); conv <- diff_ci(as.numeric(bought), sent, held)
   n_sent <- sum(sent)
-  cost <- o$send_cost * n_sent
+  cost <- if (o$from > 0) o$send_cost * n_sent else 0
   out <- c(base, list(
-    measured_to = min(o$to, rd$day), sent = n_sent, held_out = sum(held), used = sum(ofr$used[[k]] > 0L), send_total = cost,
+    measured_to = min(o$to, rd$day), sent = n_sent, held_out = sum(held), used = sum(ofr$used[[k]] > series_offset), send_total = cost,
     discount = sum(L[, "coupon"]), refunds = sum(refunded[own]),
     spend = spend, conversion = conv, margin = gm,
     lift = if (isTRUE(spend$control > 0)) spend$treated / spend$control - 1 else NA,
     extra_sales = spend$diff * n_sent, extra_margin = gm$diff * n_sent - cost))
   if (!detail) return(out)
-  days <- seq(o$from, out$measured_to)
+  days <- seq(max(1L, o$from), out$measured_to)
   daily <- function(g) {
-    s <- bin_sum(L[own & g[L[, "member"]], "day"] - o$from + 1, L[own & g[L[, "member"]], "sales"], length(days))
+    s <- bin_sum(L[own & g[L[, "member"]], "day"] - max(1L,o$from) + 1, L[own & g[L[, "member"]], "sales"], length(days))
     cumsum(s) / max(1, sum(g))
   }
   tiers <- ofr$tier[[k]]

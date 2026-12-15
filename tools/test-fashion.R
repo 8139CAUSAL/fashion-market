@@ -156,14 +156,13 @@ check_ledger <- function() {
   ok_units <- same(per(!L$online), stores_to_brands(stock$sold)) && same(per(L$online), stock$online) &&
     same(per(r & L$fate == FATE_RESTOCK & L$ret_store > 0L), stores_to_brands(stock$restocked)) &&
     same(per(r & L$fate == FATE_RESTOCK & L$ret_store == 0L), stock$restocked_dc) && same(per(r & L$fate == FATE_WRITE_OFF), stock$written_off)
-  # Households: budget left = budget - paid - delivery charges + refunds;
+  # Reconstruct wallet flows from the ledger, including caps and paydays.
   # loyalty spend = paid - refunds, with each brand.
   hb <- (L$hh - 1L) * N_BRANDS + L$brand
-  net <- matrix(bin_sum(hb, L$paid - L$refund, mk$hh$n * N_BRANDS), mk$hh$n, byrow = TRUE)
-  orders <- !duplicated(cbind(L$hh, L$day)) & L$online
-  charges <- bin_sum(L$hh[orders], ONLINE$delivery_charge[L$brand[orders]], mk$hh$n)
-  ok_budget <- max(abs(mk$hh$budget - .rowSums(net, mk$hh$n, N_BRANDS) - charges - mk$budget_left)) < 1e-6
-  ok_spend <- max(abs(net - mk$spend)) < 1e-6 && all(mk$spend_max >= mk$spend - 1e-9)
+  ok_budget <- max(abs(audit_wallet - mk$budget_left)) < 1e-6
+  recent <- L$paid * (L$day > day - LOYALTY_DAYS) - L$refund * (L$ret_day > day - LOYALTY_DAYS)
+  rolling <- matrix(bin_sum(hb, recent, mk$hh$n * N_BRANDS), mk$hh$n, byrow=TRUE)
+  ok_spend <- max(abs(rolling - mk$spend)) < 1e-6
   c(lines = ok_lines, when = ok_when, where = ok_where, net = ok_net, units = ok_units, budget = ok_budget, spend = ok_spend)
 }
 
@@ -194,10 +193,21 @@ offer_net <- function(k) {
 
 run_season_days <- function(n, ledger_days = 0L) {
   ok <- TRUE; ok_ledger <- TRUE; times <- numeric()
+  h <- mk$hh
+  audit_wallet <<- if (day == 1L) opening_wallet(h) else mk$budget_left
   for (i in seq_len(n)) {
     s0 <- proc.time()[["elapsed"]]
     ledger$today_was <<- ledger$today
     advance(Inf); end_day()
+    if (day == 1L || i > 1L) {
+      pay <- (day - 1L + h$pay_phase) %% h$pay_period == 0L
+      audit_wallet <<- pmin(h$wallet_cap, audit_wallet + pay * h$wallet_ref)
+    }
+    lines <- ledger_view(ledger$today_was + seq_len(ledger$today - ledger$today_was) - 1L)
+    delivery <- lines$online & !duplicated(lines$hh)
+    debit <- bin_sum(lines$hh, lines$paid + delivery * ONLINE$delivery_charge[lines$brand], h$n)
+    back <- ledger_view(today$returned)
+    audit_wallet <<- pmin(h$wallet_cap, audit_wallet - debit + bin_sum(back$hh, back$paid, h$n))
     res <- check_day()
     t_ledger <- proc.time()[["elapsed"]]
     if (i %in% ledger_days) {
@@ -263,13 +273,12 @@ check(max(abs(rm_$revenue - by_brand_net(c(TRUE, FALSE)))) < 1e-6 && max(abs(rm_
       "net sales on every tab (Market, Strategy, Scorecard, the CSV export) are gross sales less refunds, matching the ledger, by brand and channel")
 pick_household(); check(!is.null(report_market()$shopper), "a random shopper's panel")
 follow_visit(1); check(!inherits(tryCatch(to_json(report_store(1, heat = TRUE)), error = identity), "error"), "store report with heat map and a followed shopper")
-# Loyalty by spend: every household stands in the highest tier its spend
-# this season has reached, or the one it started in if that's higher.
-reached <- vapply(seq_len(N_BRANDS), function(b) spend_tier(mk$spend_max[, b], b), integer(mk$hh$n))
-fell <- sum(vapply(seq_len(N_BRANDS), function(b) sum(spend_tier(mk$spend[, b], b) < mk$tier[, b] & mk$tier[, b] > mk$tier0[, b]), 0))
-check(identical(mk$tier, pmax(mk$tier0, matrix(reached, mk$hh$n))) && sum(mk$tier > mk$tier0) > 0,
-      sprintf("a household's tier is the highest its season's net spend has reached, never below where it started (%s moves up in %d days; %s kept a tier their refunds have taken them back below)",
-              format(sum(mk$tier > mk$tier0), big.mark = ","), days_complete(), format(fell, big.mark = ",")))
+# The initial floor expires once a full qualification window is available.
+reached <- vapply(seq_len(N_BRANDS), function(b) spend_tier(mk$spend[, b], b), integer(mk$hh$n))
+expected_tiers <- if (day < LOYALTY_DAYS) pmax(mk$tier0,reached) else reached
+check(identical(mk$tier, expected_tiers) && sum(mk$tier > mk$tier0) > 0,
+      "loyalty uses trailing net spend and the starting floor until day 91")
+
 # An offer: its audience and holdout are the shares asked for, no one held
 # out gets a coupon, a coupon comes off one purchase, and sending is charged
 # the day it goes.

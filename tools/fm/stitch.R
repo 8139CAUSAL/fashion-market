@@ -3,6 +3,9 @@
 fm_slice <- function(path, m, run, start, offset) {
   lines <- readLines(path, warn=FALSE, encoding="UTF-8")
   rows <- read.csv(text=lines, check.names=FALSE, colClasses="character", na.strings=NULL)
+  if (!nrow(rows) && basename(path)=="calendar.csv" && length(lines)==1L &&
+      identical(head(names(rows),3L),c("day","week","weekday")))
+    return(list(header=paste0("run,date,t,",lines[1L]),body=character()))
   body <- lines[-1L]
   quoted <- cumsum(nchar(gsub('[^"]', "", body))) %% 2L
   starts <- which(c(0L,head(quoted,-1L))==0L)
@@ -42,6 +45,16 @@ fm_stitch <- function(a) {
                                 m$identity$R,m$identity$NetLogoR)
   if (!all(vapply(inputs,function(m) identical(signature(m),signature(inputs[[1L]])),TRUE)))
     stop("Runs differ in source, runtime, ad mode or ordered brands")
+  linked <- any(vapply(inputs,function(m) !is.null(m$parent_state_sha256), TRUE))
+  if (linked) {
+    for (i in seq_along(inputs)[-1L]) {
+      prior <- inputs[[i-1L]]
+      child <- inputs[[i]]
+      if (!identical(prior$checkpoint_sha256,child$parent_state_sha256) ||
+          !identical(prior$elapsed_days,child$series_offset) || prior$seed!=child$seed)
+        stop("Broken checkpoint chain before run ",i)
+    }
+  } else if (length(inputs)>1L) message("Stitching independent fresh runs. No state was passed.")
   days <- vapply(inputs,function(m) m$season_days,0)
   if (any(head(days,-1L) %% 7L != 0L)) fm_usage("Only the final run may have a partial week")
   offsets <- c(0,head(cumsum(days),-1L))
@@ -56,9 +69,9 @@ fm_stitch <- function(a) {
           header <- slice$header
           writeLines(header,dest)
         } else if (!identical(header,slice$header)) stop("Different columns in ",path)
-        cat(slice$body,file=dest,append=TRUE,sep="\n")
+        if (length(slice$body)) cat(slice$body,file=dest,append=TRUE,sep="\n")
       }
     }
-    fm_finish(dir,list(type="stitch",plan=plan,inputs=inputs),files)
+    fm_finish(dir,list(type="stitch",series_mode=if (linked) "continuation" else "independent",plan=plan,inputs=inputs),files)
   })
 }

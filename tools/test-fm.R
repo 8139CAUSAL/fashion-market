@@ -128,7 +128,10 @@ check_flags <- function(w) {
   for (mask in 0:7) {
     flags <- as.logical(intToBits(mask)[1:3])
     dir <- simulate(w,flags[1],flags[2],flags[3])
-    # Exclude the two optional index vectors used only for customer exports.
+    # Optional recording must leave the entire next starting state intact.
+    checkpoint <- fm_sha(file.path(dir,"checkpoint.fmstate"))
+    if (!mask) first_checkpoint <- checkpoint
+    stopifnot(identical(checkpoint,first_checkpoint))
     state <- digest::digest(list(.Random.seed,ledger$i,ledger$m,ledger$due,stock,ofr,mk$tier,tally))
     if (!mask) reference <- state
     stopifnot(identical(state,reference))
@@ -226,6 +229,12 @@ check_cases <- function() {
   if ("--full" %in% commandArgs(TRUE)) {
     dir <- simulate(base_world)
     check_exports(dir)
+    snapshot <- read_checkpoint(file.path(dir,"checkpoint.fmstate"))
+    check_series(snapshot,base_world)
+    stopifnot(snapshot$elapsed==base_world$season_days, length(snapshot$balances)==24000L)
+    setup(parent=snapshot)
+    stopifnot(series_day()==92L, all(opening_products[PROD_OK]), all(today$offer_cost==0))
+    cat("Full default checkpoint restored on series day 92\n")
   }
 }
 check_cases()

@@ -77,7 +77,7 @@ marketing_today <- function(t = day) {
 # with a stable order over household IDs. An area with no spend receives
 # no new contacts even while its previous advertising is remembered.
 contact_seed <- function(t, b, k) {
-  key <- paste(t, BRANDS$id[b], CHANNEL_IDS[k], sep = ":")
+  key <- paste(series_day(t), BRANDS$id[b], CHANNEL_IDS[k], sep = ":")
   z <- as.double(P$seed)
   for (v in utf8ToInt(key)) z <- (z * 65599 + v) %% 2147483647
   as.integer(z)
@@ -100,7 +100,7 @@ marketing_contacts <- function(t = day) {
   contacts
 }
 
-# A new season starts with empty memory. Affinity is already reflected in
+# A fresh series starts with empty memory. Affinity is already reflected in
 # delivery. The decision inputs and the optional log share the very same hits.
 contact_effects <- function(t) {
   hits <- marketing_contacts(t)
@@ -113,7 +113,7 @@ contact_effects <- function(t) {
     ch <- CHANNELS[[k]]
     for (b in seq_len(N_BRANDS)) {
       j <- (k - 1L) * N_BRANDS + b
-      x <- if (t == 1L) numeric(n) else ch$decay * mk$marketing$memory[[j]]
+      x <- if (series_day(t) == 1L) numeric(n) else ch$decay * mk$marketing$memory[[j]]
       h <- hits[[j]]
       x[h] <- x[h] + (1 - ch$decay)
       memory[[j]] <- x
@@ -174,7 +174,7 @@ area_home_shares <- function(land, density, area, n_bins) {
 # An area with no homes (a share of 0) has no households, so it has no
 # intensity, carry-over or pressure: NA. A plan the world's check refuses
 # stops here, saying what's wrong, rather than giving wrong numbers.
-marketing_schedule <- function(channels, plans, w, days) {
+marketing_schedule <- function(channels, plans, w, days, initial_carry=NULL) {
   need <- function(ok, path, what) if (!isTRUE(ok)) stop(path, " ", what, call. = FALSE)
   one <- function(x) is.numeric(x) && length(x) == 1L && is.finite(x)
   ids <- vapply(channels, function(ch) ch$id, "")
@@ -250,7 +250,7 @@ marketing_schedule <- function(channels, plans, w, days) {
   intensity[wv == 0] <- NA
   carry <- intensity
   dec <- rep(rep(decay, each = nb), times = na)
-  prev <- rep(as.vector(base), times = na)                              # day 0: the base, as if it had run before
+  prev <- initial_carry %||% rep(as.vector(base), times = na)                              # day 0: the base, as if it had run before
   for (t in seq_len(nd)) {
     i <- (t - 1L) * K + seq_len(K)
     prev <- dec * prev + (1 - dec) * intensity[i]
